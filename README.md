@@ -206,7 +206,7 @@ Reply 2: AI 2 answers alone --+   (merges both)                |
 | Who | Does what |
 |---|---|
 | **Masters** (AI 1 and AI 2) | Answer the question, and list the arguments their answer depends on, with the evidence for each |
-| **Moderator** | Merges arguments that make the same point, rewrites them in neutral words, and picks the evidence that goes with each. It [cannot reject one](#what-the-moderator-may-do). |
+| **Moderator** | Merges arguments that make the same point, rewrites each as its strongest realistic version in neutral words, and picks the evidence that goes with each. It [cannot reject one](#what-the-moderator-may-do). |
 | **Threads** (AI 1 and AI 2 again) | Debate one argument. They are never told who made it or why it matters |
 | **Masters** again | Each write their own final answer from the debate and subagent results |
 
@@ -216,6 +216,11 @@ one's conclusion. Replies 1 and 2 are written at the same time, and the moderato
 answered separately, so they often need the same things checked, and those become one argument. Under each reply you see
 how many arguments were sent and what came back. Click an argument for the verdicts and the full
 thread.
+
+The masters are asked to compare plausible outcomes before proposing a check. What would change
+in the answer, a necessary condition, their confidence or the user's next step? They can propose
+no arguments if none qualify. If only wording or ratings differ, they should use the facts they
+agree on and move on. If evidence is unavailable, they should explain how that limits the answer.
 
 ### Closing review
 
@@ -268,7 +273,7 @@ Judging an argument is the job of a thread, so the moderator has no way to rejec
 | It may | It may not |
 |---|---|
 | Merge arguments that make the same point or need the same investigation | Leave one out because it looks weak, unproven or unimportant |
-| Reword them in neutral words, and split one that makes several points | Drop a part of an argument it splits |
+| Reword them in neutral words as their strongest realistic version, and split one that makes several points | Drop a part of an argument it splits |
 | Say that subagents already received a point, and where | Do that without naming the argument |
 | Choose among the arguments that threads suggest, because no master made those | |
 
@@ -285,7 +290,7 @@ debated", with the reason. The table **Merged or not opened** shows what was mer
 
 | Part | Written by |
 |---|---|
-| Argument, one short sentence | The moderator, in neutral words |
+| Argument, one short sentence | The moderator, as its strongest realistic version in neutral words |
 | Claim details, including the reason and key assumptions | The moderator, in neutral words |
 | Context: definitions, facts and your limits | The moderator |
 | Evidence, including calculations, source links and gaps | Whoever raised the argument. Code copies it word for word, so no link or number gets lost. |
@@ -331,9 +336,9 @@ reply says why.
 | Status | Meaning |
 |---|---|
 | strong argument | Its facts are right, its conclusion follows, and it held up against the best objection |
-| moderate argument | Evidence supports a narrower claim or there is substantial evidence on both sides |
+| moderate argument | Evidence supports a narrower claim, which the debater must state, or there is substantial evidence on both sides |
 | weak argument | A key fact is wrong, the conclusion does not follow, or an objection outweighs it |
-| unclear | There is too little evidence to judge the claim either way |
+| unclear | There is too little evidence to judge the claim either way. This includes a comparison with evidence for only one side. |
 | disputed | The two debaters gave different verdicts |
 | not debated | Its thread failed, or a total limit was reached. The note says which. |
 | superseded | Reopened later as a new argument, because there was new evidence |
@@ -382,7 +387,7 @@ Each run is a folder in `debates/`:
 | `master.md` | The master agent |
 | `arguments.json` | Subagent results and arguments that were merged or not opened |
 | `arguments/001/` | One argument: the full thread, and each debater's verdict |
-| `state.json` | Settings and progress, so the run can be continued |
+| `state.json` | Settings, progress and your comment, so the run can be continued |
 
 ### When something goes wrong
 
@@ -400,9 +405,13 @@ Each run is a folder in `debates/`:
   up from there, also after an error.
 - **Refreshing the page** does not interrupt a debate. Closing the server does.
 - **One debate at a time:** every browser tab shows the same debate.
-- **Saved debates:** each one is written to `debates/` as Markdown after every reply. To also put
-  a copy next to `app.py`, click **Save .md to app folder**.
-- **After restarting the server,** a stopped run with Subagents enabled can be continued from the command line.
+- **Saved debates:** each one is written to `debates/` after every reply. Open **Previous sessions**
+  in the sidebar to view or load one. A stopped debate can be continued after loading.
+- **Comments:** when you save a session, you can add a comment. It is shown in the session list
+  and again when the session is loaded.
+- **Save .md to app folder** still puts a Markdown copy next to `app.py`.
+- **After restarting the server,** load the session from the sidebar, or continue a Subagents run
+  from the command line.
 - **What the models can do:** search the web and read files on this computer. They cannot change
   files.
 

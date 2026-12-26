@@ -8,7 +8,8 @@ import streamlit as st
 
 from costs import NOTE, cost_table, cost_title
 from debate import (AGREED_NOTE, AIS, RATINGS, Debate, DebateError, Settings, agreed, ai_of,
-                    effort_for, format_time, lightest_model, models_for, name_speakers, time_prompt)
+                    effort_for, format_time, lightest_model, list_sessions, load_session,
+                    models_for, name_speakers, save_comment, time_prompt)
 from orchestrator import Run, RunSettings, checks_text, dispute_markdown, verdict_label, verdict_path
 
 AVATARS = ["🟠", "🔵"]  # for the first and the second AI
@@ -35,7 +36,7 @@ PROFILE_CAPTIONS = [f"{p['first_minutes']} min for first replies, {p['later_minu
 def shared():
     """Holds the current debate outside the browser session, so a page refresh does not lose it. profile is
     the one it was started with."""
-    return {"debate": None, "profile": DEFAULT}
+    return {"debate": None, "profile": DEFAULT, "markdown": None, "comment": ""}
 
 
 @st.cache_data(ttl=600)
@@ -182,6 +183,7 @@ def ask_settings(initial, disabled):
                                         initial.later_minutes, help=time_help, disabled=disabled)
         st.caption(f"Effort: **{effort_for(first_minutes)}** first, "
                    f"then **{effort_for(later_minutes)}**")
+        show_previous_sessions(disabled)
 
     question = st.text_area("Initial question", initial.question, height=200, disabled=disabled,
                             placeholder="What should they debate?")
@@ -245,13 +247,79 @@ def show_stopped(job, next_step):
         st.rerun()
 
 
+def session_label(session):
+    question = " ".join(session.question.split())[:50] or session.name
+    comment = f" · {session.comment}" if session.comment else ""
+    return f"{session.when:%Y-%m-%d %H:%M:%S} · {question}{comment}"
+
+
+def show_previous_sessions(disabled):
+    """List saved sessions, with comments, and load the one you pick."""
+    st.subheader("Previous sessions")
+    sessions = list_sessions()
+    if not sessions:
+        st.caption("No saved sessions yet.")
+        return
+    labels = [session_label(session) for session in sessions]
+    choice = st.selectbox("Saved session", labels, label_visibility="collapsed",
+                          disabled=disabled, help="Comments you saved with a session are shown here.")
+    session = sessions[labels.index(choice)]
+    if session.comment:
+        st.caption(session.comment)
+    else:
+        st.caption("No comment")
+    if not session.can_load:
+        st.caption("This older session can be viewed as Markdown. It cannot be continued.")
+    if st.button("Load session", disabled=disabled, width="stretch"):
+        try:
+            if session.can_load:
+                shared()["debate"] = load_session(session)
+                shared()["markdown"] = None
+                shared()["comment"] = shared()["debate"].comment
+            else:
+                shared()["debate"] = None
+                shared()["markdown"] = session.path.read_text(encoding="utf-8")
+                shared()["comment"] = session.comment
+                shared()["markdown_path"] = session.path
+        except (DebateError, OSError) as e:
+            st.error(str(e))
+            return
+        st.rerun()
+
+
 def show_save_buttons(job):
+    comment = st.text_area("Comment", job.comment, height=80,
+                           help="Shown when you look through previous sessions to load one.")
     with st.container(horizontal=True):
+        save_session = st.button("Save session")
         save = st.button("Save .md to app folder")
         st.download_button("Download .md", job.to_markdown(), f"{job.name}.md",
                            "text/markdown", on_click="ignore")
+    if save_session:
+        job.comment = comment.strip()
+        job.save_session()
+        st.rerun()
     if save:
+        job.comment = comment.strip()
+        job.save_session()
         st.success(f"Saved to `{job.save_copy()}`")
+
+
+def show_markdown_session():
+    """An older debate that has Markdown only."""
+    st.divider()
+    comment = shared().get("comment", "")
+    if comment:
+        st.info(comment)
+    show_markdown(shared()["markdown"])
+    path = shared().get("markdown_path")
+    if path:
+        note = st.text_area("Comment", comment, height=80,
+                            help="Shown when you look through previous sessions to load one.")
+        if st.button("Save session"):
+            save_comment(path, note.strip())
+            shared()["comment"] = note.strip()
+            st.rerun()
 
 
 def show_call(reply):
@@ -316,6 +384,8 @@ def show_debate(debate):
         show_stopped(debate, debate.next_title.lower())
     show_costs(debate)
 
+    if debate.comment:
+        st.info(debate.comment)
     if replies:
         show_save_buttons(debate)
         st.caption(f"Auto-saved after every reply to `{debate.path}`")
@@ -463,6 +533,8 @@ def show_run(run):
             st.caption("The final answers of both AIs appear here.")
         show_costs(run)
 
+    if run.comment:
+        st.info(run.comment)
     if run.master_replies:
         show_save_buttons(run)
         st.caption(f"Auto-saved after every step to `{run.folder}`")
@@ -483,9 +555,12 @@ if new_settings:
         st.warning(str(e))
         st.stop()
     shared()["profile"] = new_profile
+    shared()["markdown"] = None
     current.start()
     st.rerun()  # redraw with the inputs disabled
 if current and is_argument_board(current.settings):
     show_run(current)
 elif current:
     show_debate(current)
+elif shared().get("markdown"):
+    show_markdown_session()

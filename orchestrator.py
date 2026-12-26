@@ -17,7 +17,6 @@ import sys
 import threading
 from collections import Counter
 from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -28,7 +27,8 @@ from debate import (CHALLENGE_PROMPT, DEFAULT_INSTRUCTIONS, DISAGREEMENTS_PROMPT
                     Call, Debate, DebateError, Job, PauseRun, Reply, Settings, Stopped,
                     add_ai_arguments, agreed, chosen_ais, describe_models, file_name, format_prompt,
                     is_none, is_opening, list_of, name_speakers, object_schema, one_of,
-                    opening_prompt, positive_int, time_prompt, write_atomic)
+                    opening_prompt, positive_int, reply_from_json, reply_to_json, time_prompt,
+                    write_atomic)
 
 # ---------------------------------------------------------------------------------------------
 # Reply formats. Every call has an exact schema. It is shown in the prompt, enforced by the CLI
@@ -135,10 +135,21 @@ INSTRUCTIONS FROM THE USER:
 YOUR JOB THIS TURN:
 {master_job}
 
+KEEP THE ORIGINAL QUESTION IN FOCUS
+- Lead with your current answer and the reasons that matter most under the user's criteria.
+  Ask what you could learn next that would most improve that answer. Check assumptions both
+  sides might share, even when nobody has challenged them.
+- Before proposing a check, compare the plausible outcomes. Would they materially change your
+  answer, a necessary condition, your confidence or what the user should do next? If not, move on.
+  A small numerical difference matters if it crosses a threshold that affects the answer.
+- Use arguments, missing and reopen only for issues a focused investigation could clarify.
+  If progress requires unavailable evidence, explain what is unknown and how it affects the
+  answer. Do not send the same question back under different wording.
+
 HOW SUBAGENTS WORK
 The app runs separate threads, each with one {ai_1} and one {ai_2}, to debate individual arguments.
 Subagent results include each argument's status and a short summary from each debater. Open the
-full thread at the path shown when an argument matters a lot to your answer or its summaries conflict.
+full thread at the path shown when the argument or a conflict in its summaries could affect your answer.
 
 HOW TO USE SUBAGENT RESULTS
 - strong_argument: it held up against the best objections. You may rely on it.
@@ -151,17 +162,18 @@ HOW TO USE SUBAGENT RESULTS
   affects your answer.
 - not_debated: the thread failed or never ran, so nobody has tested it yet. Never present it as
   settled.
-- Do not repeat an argument that has been debated. If you think a result is wrong, use the reopen
-  field and give new evidence or a new objection.
+- Do not repeat a debated argument. Use reopen only for a consequential result you can challenge
+  with new evidence or a new objection.
 
 RULES
 - Spend your effort on how the arguments combine. Each can be strong while the conclusion is still
   wrong, for example when a cost depends on several of them together. Show the calculation.
 - If an argument the answer cannot do without is weak, strengths elsewhere do not cancel it out.
 - If you are comparing options, hold every option to the same tests.
-- Source checks take precedence over earlier prose. If new evidence changes a check, cite it
-  and request a reopening. State what would reverse your answer even when both of you agree.
-- Say where you disagree with {other} and why. Change your mind if the case is good, and say what
+- Source checks take precedence over earlier prose. Cite and correct any changed check. Request a
+  reopening only if the change could affect the answer and needs further investigation.
+  State what would reverse your answer even when both of you agree.
+- Explain consequential disagreements with {other}. Change your mind if the case is good, and say what
   changed it. Do not agree just to be polite.
 
 FORMAT: fill in these fields.
@@ -172,11 +184,12 @@ FORMAT: fill in these fields.
 {verdict_field}
 - context: the facts, definitions and limits set by the user that someone needs in order to
   understand your arguments. No scores or recommendations.
-- arguments: up to {max_arguments_per_master} NEW arguments that your answer depends on most, most
-  important first. Leave out anything already in the results, and anything you list as a significant
-  disagreement. An argument is a position and the main reasons for it. It can be about a fact, a
+- arguments: up to {max_arguments_per_master} NEW arguments your answer depends on, most important
+  first. Use [] if none qualify. Omit items already in the results or listed as disagreements.
+  An argument is a position and the main reasons for it. It can be about a fact, a
   judgement, a trade-off, a cause or a prediction. Each one must be something a well-informed person
-  could disagree with, and be narrower than the question itself. For each one, fill in:
+  could disagree with, and be narrower than the question itself. Write its strongest realistic version,
+  including partial or combined ones, also when it counts against your answer. For each one, fill in:
     - argument: one plain English sentence someone can agree or disagree with. Aim for 15 words
       or fewer. Name the subject and state the claim directly. Put the reason in claim_details.
     - claim_details: why the claim might hold and the assumptions or exceptions that change its
@@ -187,7 +200,8 @@ FORMAT: fill in these fields.
       each one says, and what could not be found or is uncertain. The thread does not see the rest of
       your answer, so include every source and number it needs. Do not name yourself or {other}, and
       do not say what the argument means for the question.
-    - if_wrong: how your answer would change if the argument did not hold. The thread never sees this.
+    - if_wrong: name the specific change to your answer if the claim fails. If you cannot name
+      one, omit this argument. The thread never sees this field.
 - missing: the most important argument that could change the answer and that nobody has made yet,
   including you, in one short sentence. Look for what both of you have taken for granted.
   If there is honestly nothing, write "none". Do not invent one to fill the field.
@@ -217,8 +231,9 @@ the other's.
 
 {challenge} Use the subagent results where they bear on it.
 
-Then update your answer. Start with what the new results and {other}'s latest reply change, naming the
-argument numbers, then give your full current answer. If nothing changes, say so and why."""
+Reassess the whole question. Explain what the new results and {other}'s latest reply change in
+your answer, citing the relevant argument numbers. If nothing changes, say why briefly. Where
+only wording or verdict labels differ, use the shared facts and move on."""
 
 LAST_TURN_JOB = """\
 This is your last reply, so give your final position."""
@@ -318,8 +333,13 @@ WRITING ARGUMENTS: MAKE THEM DEBATABLE AND LEAVE BIAS OUT
    restating the claim, lists of exclusions, and repeating calculations from the evidence.
 3. Use neutral words in both. Remove praise, doubt and loaded words such as "only", "huge" or "obviously".
 4. Remove scores and rankings, and any hint of who made the argument or which result would help whom.
-5. Preserve the reasoning, scope and decisive numbers with units. When comparing costs, identify
-   whose prices are being compared. Do not make an argument easier or harder to defend.
+5. Iron-man every argument: write the strongest realistic version of it, the one its best informed
+   supporter would defend. Look for partial, combined or conditional versions, not just all-or-nothing
+   ones. Fix a weak wording, never the facts: do not invent evidence, mark any assumption you add as
+   "assumed", and do not water the claim down until nobody could disagree. It must still be about the
+   same point and matter as much to the question. Keep decisive numbers with units. When comparing
+   costs, identify whose prices are being compared. When comparing options, give each one its
+   strongest realistic version.
 6. If it rests on a judgement, name what it is judged by, such as cost, safety or time.
 7. In context, give only the definitions, facts and user limits needed to debate the argument. What the
    argument itself claims belongs in claim_details, so do not repeat it here. Mark a fact with no
@@ -336,6 +356,9 @@ Example
   Good argument: "Utilities would choose drones over climbers where bucket trucks cannot reach."
   Its details:   "Drone crews could finish more jobs per day, including setup and cleanup, and keep
                   people away from live lines."
+Example of rule 5
+  Weak version:   "Working from home replaces the office."
+  Strong version: "Working from home most days cuts office costs without lowering output."
 
 FORMAT: fill in these fields.
 - open: the arguments to debate, most important first. For each one:
@@ -423,11 +446,15 @@ FORMAT: fill in these fields.
   reason to change it. If you do change it, say in your summary what changed it.
     - strong_argument: its facts are right, its conclusion follows, and it holds up against the best
       objection.
-    - moderate_argument: evidence supports part of the claim or a narrower version, or there is
-      substantial evidence on both sides. Specify what holds.
+    - moderate_argument: evidence supports a narrower version of the claim, or there is substantial
+      evidence on both sides. For a narrower version, state it in one sentence in your summary. It must
+      still answer what the claim is about, not only confirm one of its reasons.
     - weak_argument: a fact it depends on is wrong, its conclusion does not follow, or an objection
       outweighs it.
-    - unclear: there is too little evidence to judge the claim either way. Name the decisive gap.
+    - unclear: there is too little evidence to judge the claim either way. Name the decisive gap, and
+      any part of the claim that does hold.
+  If the claim compares two things, evidence about only one of them warrants unclear, not moderate,
+  however good it is.
   Judge the exact claim. Correct arithmetic under assumptions can establish a conditional calculation,
   but cannot establish actual demand. A useful proposed test does not establish that the test occurred.
   A missing source alone warrants unclear when it prevents a judgment, not weak. Explain how to
@@ -457,8 +484,8 @@ is your last reply, its verdict is your final one, and its summary will be copie
 masters, who may read nothing else from this thread. Keep the decisive limitation in your summary.
 Fill in two more fields:
 - suggested_argument: one other argument you came across that nobody has debated and that could change
-  the answer to the question. Write it as a neutral, complete position with its reasons. Otherwise
-  write "none".
+  the answer to the question. A stronger realistic version of this argument counts.
+  Write it as a neutral, complete position with its reasons. Otherwise write "none".
 - suggested_evidence: the case for and against the suggested argument, written for a reader who will
   check it: facts, calculations, sources with links and what they say, and what could not be found. If
   it gets its own thread, that thread sees this text. Otherwise write "none"."""
@@ -500,10 +527,12 @@ SUBAGENT RESULTS:
 FINAL REVIEW:
 {review_note}
 
-The full threads are files at the paths in the subagent results. Open them where a result is disputed or
-decides the answer. Do not open any other file from this debate.
+The full threads are files at the paths in the subagent results. Open them where a result or
+dispute could change your answer. Do not open any other file from this debate.
 
 RULES
+- Answer the original question using the user's criteria. Lead with the decisive reasons.
+  Explain how the remaining uncertainties affect the answer or the user's next step.
 - Never make an argument sound stronger than its status. Report disputed arguments as uncertain, and
   say when a thread failed and nothing was debated.
 - Reconsider your recommendation using the closing checks, even if both masters agreed. An unclear
@@ -525,8 +554,8 @@ FORMAT: fill in these fields. Code puts them together for the human, so do not r
     - argument_id: its number in the subagent results, or "not debated" if it never went through a thread
     - argument: the argument in one sentence
     - meaning: what its result means for the answer
-- disagreements: what you and {other}, or the threads, still dispute, and why.
-- still_unknown: what was not settled or not debated, and the cheapest way to find out.
+- disagreements: only disputes that still matter to the answer and why. Use [] if none.
+- still_unknown: the consequential unknowns and the cheapest way to resolve each.
 - would_change_the_answer: the one to three results that would flip it.
 - positions: for you and for {other}, the first and last answer, and what changed it.
 - position_change and position_change_reason: see below.
@@ -788,18 +817,6 @@ class Item:
         return not self.label.startswith("S")
 
 
-def reply_to_json(reply):
-    data = asdict(reply)
-    data["call"]["started_at"] = reply.call.started_at.isoformat()
-    return data
-
-
-def reply_from_json(data):
-    call = {**data["call"], "started_at": datetime.fromisoformat(data["call"]["started_at"])}
-    usage = data.get("usage")  # missing in older runs
-    return Reply(**{**data, "call": Call(**call), "usage": usage and Usage(**usage)})
-
-
 def new_folder(question):
     """Create the folder for a run. Two runs that start in the same second get different ones."""
     name, number = file_name(question), 1
@@ -870,6 +887,7 @@ class Run(Job):
             run.usages = [Usage(**u) for u in state.get("usages", [])]  # missing in older runs
             run.awaiting_approval = state["awaiting_approval"]
             run.failed_turn, run.moderated = state["failed_turn"], state["moderated"]
+            run.comment = state.get("comment", "")
             run.skipped = board["skipped"]
             run.suggestions = [s if isinstance(s, dict) else {"argument": s, "evidence": ""}
                                for s in board["suggestions"]]  # only text in older runs
@@ -1056,12 +1074,16 @@ class Run(Job):
             "closing_review": self.closing_review and reply_to_json(self.closing_review),
             "review_skipped": self.review_skipped,
             "dispute_replies": [reply_to_json(r) for r in self.dispute_replies],
-            "final_replies": [reply_to_json(r) for r in self.final_replies]})
+            "final_replies": [reply_to_json(r) for r in self.final_replies],
+            "comment": self.comment})
         if self.master_replies:
             write_atomic(self.folder / "master.md", self._master_markdown())
         if self.finished:  # never with only one of the two answers
             write_atomic(self.folder / "final.md", self._final_markdown())
         self.version += 1
+
+    def save_session(self):
+        self._save()
 
     # --- Single calls: masters, moderator, final answers ---
 
@@ -1713,6 +1735,8 @@ class Run(Job):
     def to_markdown(self):
         """Everything except the full threads, in one document."""
         parts = [self._final_markdown()] if self.final_replies else []
+        if self.comment:
+            parts.insert(0, f"**Comment:** {self.comment}")
         if self.arguments:
             parts.append("# Subagents\n")
             for c in self.arguments:

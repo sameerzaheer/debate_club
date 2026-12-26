@@ -17,8 +17,8 @@ import costs
 import debate
 from costs import Usage, cost_table, cost_title, format_cost
 from debate import (FINAL_SCHEMA, REPLY_SCHEMA, Debate, DebateError, PauseRun, Settings, build_prompt,
-                    check_logins, cursor_models, effort_for, find_json, lightest_model, name_speakers,
-                    parse_reply, read_usage)
+                    check_logins, cursor_models, effort_for, find_json, lightest_model, list_sessions,
+                    name_speakers, parse_reply, read_usage)
 
 # Prints a reply the way each real CLI does, with its token counts. Shared by both fakes.
 PRINT_REPLY = '''
@@ -401,20 +401,20 @@ class DebateTest(FakeCliTest):
         self.assertEqual(app.radio[1].options, ["Cursor 1", "Cursor 2"])
         app.number_input[0].set_value(1)
         app.text_area[0].set_value("Q?")
-        app.button[0].click().run()
+        next(b for b in app.button if b.label == "Start debate").click().run()
         wait_until(lambda: "Final summary" in "".join(
             f.read_text() for f in self.folder.glob("debates/*.md")))
         time.sleep(0.2)
         app.run()
         self.assertFalse(app.exception)
         self.assertEqual([m.avatar for m in app.chat_message], ["🟠", "🔵", "🟠"])
-        self.assertEqual([s.value for s in app.selectbox], ["Cursor", "grok-9", "Cursor", "other"])
+        self.assertEqual([s.value for s in app.selectbox[:4]], ["Cursor", "grok-9", "Cursor", "other"])
 
     def test_app_shows_both_openings_in_progress(self):
         (self.folder / "hang").touch()
         app = AppTest.from_file("app.py", default_timeout=15).run()
         app.text_area[0].set_value("Q?")
-        app.button[0].click().run()
+        next(b for b in app.button if b.label == "Start debate").click().run()
         time.sleep(1)
         app.run()
         self.assertFalse(app.exception)
@@ -458,7 +458,7 @@ class DebateTest(FakeCliTest):
 
         next(n for n in app.number_input if n.label.startswith("Each later")).set_value(4)  # your own change
         app.selectbox[1].set_value("sonnet")
-        app.button[0].click().run()
+        next(b for b in app.button if b.label == "Start debate").click().run()
         wait_until(lambda: "Final summary" in "".join(
             f.read_text() for f in self.folder.glob("debates/*.md")))
         time.sleep(0.2)
@@ -473,14 +473,14 @@ class DebateTest(FakeCliTest):
         self.assertFalse(app.exception)
         self.assertEqual(app.number_input[0].value, 5)
         self.assertEqual(app.radio[1].value, "Claude")
-        self.assertEqual([s.value for s in app.selectbox], ["Claude", "opus", "Codex", "good"])
+        self.assertEqual([s.value for s in app.selectbox[:4]], ["Claude", "opus", "Codex", "good"])
 
-        app.button[0].click().run()
+        next(b for b in app.button if b.label == "Start debate").click().run()
         self.assertEqual(app.warning[0].value, "Enter a question first.")
 
         app.number_input[0].set_value(2)
         app.text_area[0].set_value("Tabs or spaces?")
-        app.button[0].click().run()
+        next(b for b in app.button if b.label == "Start debate").click().run()
         wait_until(lambda: list(self.folder.glob("debates/*.md"))
                    and "Final summary" in next(self.folder.glob("debates/*.md")).read_text())
         time.sleep(0.2)
@@ -501,11 +501,55 @@ class DebateTest(FakeCliTest):
         self.assertEqual(table.label, r"Estimated API cost: \$2.90 · 2,416 tokens")
         self.assertFalse(table.proto.expanded)
         self.assertIn(r"| Reply 2 of 4 | Codex | good | 400 | 600 | 43 | \$0.70 |", table.markdown[0].value)
-        next(b for b in app.button if b.label.startswith("Save")).click().run()
+        next(b for b in app.button if b.label.startswith("Save .md")).click().run()
         saved = next(self.folder.glob("*.md"))
         self.assertIn("codex full", saved.read_text())
         self.assertIn(saved.name, app.success[0].value)
         self.assertTrue(any("QUESTION:\nTabs or spaces?" in c.value for c in app.code))
+
+    def test_a_saved_debate_can_be_loaded_with_its_comment(self):
+        debate = Debate(Settings("Tabs or spaces?", max_turns=1))
+        debate.run()
+        debate.comment = "Check the cost numbers"
+        debate.save_session()
+        loaded = Debate.load(debate.path)
+        self.assertEqual(loaded.settings.question, "Tabs or spaces?")
+        self.assertEqual([r.summary for r in loaded.replies], [r.summary for r in debate.replies])
+        self.assertEqual(loaded.comment, "Check the cost numbers")
+        self.assertTrue(loaded.finished)
+        session = list_sessions()[0]
+        self.assertEqual((session.question, session.comment, session.can_load),
+                         ("Tabs or spaces?", "Check the cost numbers", True))
+
+        st.cache_resource.clear()
+        app = AppTest.from_file("app.py", default_timeout=15).run()
+        self.assertIn("Check the cost numbers", app.selectbox[-1].value)
+        self.assertIn("Check the cost numbers", [c.value for c in app.caption])
+        next(b for b in app.button if b.label == "Load session").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.text_area[0].value, "Tabs or spaces?")
+        self.assertEqual(len(app.chat_message), 3)
+        self.assertIn("Check the cost numbers", [i.value for i in app.info])
+
+        app.text_area[-1].set_value("Updated note")
+        next(b for b in app.button if b.label == "Save session").click().run()
+        self.assertEqual(json.loads(debate.path.with_suffix(".json").read_text())["comment"],
+                         "Updated note")
+
+    def test_an_older_markdown_debate_can_be_viewed(self):
+        folder = self.folder / "debates"
+        folder.mkdir()
+        path = folder / "2026-12-26_120000_tabs-or-spaces.md"
+        path.write_text("# Debate\n\nTabs or spaces?\n\n*Claude: opus*\n\n## Reply 1 of 2: Claude\n\nHello\n")
+        session = list_sessions()[0]
+        self.assertEqual((session.question, session.can_load), ("Tabs or spaces?", False))
+        app = AppTest.from_file("app.py", default_timeout=15).run()
+        next(b for b in app.button if b.label == "Load session").click().run()
+        self.assertFalse(app.exception)
+        self.assertIn("Hello", "\n".join(m.value for m in app.markdown))
+        app.text_area[-1].set_value("Old run")
+        next(b for b in app.button if b.label == "Save session").click().run()
+        self.assertEqual(json.loads(path.with_suffix(".json").read_text())["comment"], "Old run")
 
 
 if __name__ == "__main__":

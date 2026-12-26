@@ -10,6 +10,7 @@ import time
 import unittest
 from unittest import mock
 
+import streamlit as st
 from streamlit.testing.v1 import AppTest
 
 import debate
@@ -190,6 +191,8 @@ class RunTest(FakeCliTest):
         self.assertTrue(claude.startswith("You are Claude. Your debate with Codex,"))
         self.assertTrue(codex.startswith("You are Codex. Your debate with Claude,"))
         for prompt in (claude, codex):
+            self.assertIn("Answer the original question using the user's criteria", prompt)
+            self.assertIn("only disputes that still matter to the answer", prompt)
             self.assertIn("[Reply 4 of 4, Codex]", prompt)
             self.assertIn("[001] strong_argument", prompt)
             self.assertNotIn("says yes", prompt)
@@ -234,6 +237,10 @@ class RunTest(FakeCliTest):
         run = self.new_run(max_turns=2)
         run.run()
         first, second, third, last = [r.call.prompt for r in run.master_replies]
+        for prompt in (first, second, third, last):
+            self.assertIn("Before proposing a check, compare the plausible outcomes", prompt)
+            self.assertIn("Use [] if none qualify", prompt)
+            self.assertIn("omit this argument", prompt)
         for prompt in (first, second):  # the openings see neither each other nor the board
             self.assertIn("This is your opening answer", prompt)
             for hidden in ("SUBAGENT RESULTS:", "MASTER AGENT SO FAR", "claude full", "Argument: A",
@@ -247,6 +254,8 @@ class RunTest(FakeCliTest):
                       "that case succeeds.", third)
         self.assertIn("Make the strongest honest case that Claude's conclusion is wrong.", last)
         for prompt in (third, last):
+            self.assertIn("Reassess the whole question", prompt)
+            self.assertIn("use the shared facts and move on", prompt)
             self.assertIn("[Reply 1 of 4, Claude]\n**Verdict:** claude verdict\n\nclaude full", prompt)
             self.assertIn("[Reply 2 of 4, Codex]\n**Verdict:** codex verdict\n\ncodex full", prompt)
             self.assertIn("[001] strong_argument\nArgument: A", prompt)
@@ -1181,8 +1190,19 @@ class RunTest(FakeCliTest):
         shown = "\n".join(m.value for m in app.tabs[1].markdown)
         self.assertIn("#### Reply 4 of 4", shown)
         self.assertNotIn("<details>", shown)
-        self.button(app, "Save").click().run()
+        self.button(app, "Save .md").click().run()
         self.assertIn("# Subagents", next(self.folder.glob("*.md")).read_text())
+        app.text_area[-1].set_value("Keep this run")
+        self.button(app, "Save session").click().run()
+        self.assertEqual(json.loads(next(self.folder.glob("debates/*/state.json")).read_text())["comment"],
+                         "Keep this run")
+        st.cache_resource.clear()
+        app = AppTest.from_file("app.py", default_timeout=15).run()
+        self.assertIn("Keep this run", app.selectbox[-1].value)
+        self.button(app, "Load session").click().run()
+        self.assertFalse(app.exception)
+        self.assertEqual(app.text_area[0].value, "Tabs or spaces?")
+        self.assertIn("Keep this run", [i.value for i in app.info])
 
     def test_app_leads_with_dispute_and_collapses_long_details(self):
         self.plan([{"argument": "SPLIT", "claim_details": "Older claim " * 24, "context": "Background"}])

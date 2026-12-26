@@ -21,7 +21,7 @@ import signal
 import subprocess
 import sys
 import threading
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 
@@ -606,6 +606,137 @@ def write_atomic(path, text):
     temporary.replace(path)
 
 
+def reply_to_json(reply):
+    data = asdict(reply)
+    data["call"]["started_at"] = reply.call.started_at.isoformat()
+    return data
+
+
+def reply_from_json(data):
+    call = {**data["call"], "started_at": datetime.fromisoformat(data["call"]["started_at"])}
+    usage = data.get("usage")  # missing in older runs
+    return Reply(**{**data, "call": Call(**call), "usage": usage and Usage(**usage)})
+
+
+@dataclass
+class Session:
+    """One saved debate or run, as shown in the list of previous sessions."""
+    name: str
+    question: str
+    comment: str
+    kind: str  # "debate" or "run"
+    path: Path
+    when: datetime
+    status: str
+    can_load: bool  # False for an older debate that has Markdown only
+
+
+def session_time(name, path):
+    try:
+        return datetime.strptime(name[:17], "%Y-%m-%d_%H%M%S")
+    except ValueError:
+        return datetime.fromtimestamp(path.stat().st_mtime)
+
+
+def question_from_markdown(text):
+    """The question under the title of a saved debate or run."""
+    lines = text.splitlines()
+    rest = lines[1:] if lines and lines[0].startswith("# ") else lines
+    while rest and not rest[0].strip():
+        rest = rest[1:]
+    question = []
+    for line in rest:
+        if line.startswith("**Comment:**") or line.startswith("## "):
+            break
+        if line.startswith("*") and line.endswith("*"):
+            break
+        question.append(line)
+    return "\n".join(question).strip()
+
+
+def read_comment(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("comment", "")
+    except (OSError, ValueError, TypeError, AttributeError):
+        return ""
+
+
+def list_sessions():
+    """Saved debates and runs, newest first."""
+    if not DEBATES_DIR.exists():
+        return []
+    sessions = []
+    for path in DEBATES_DIR.iterdir():
+        if path.name.startswith("."):
+            continue
+        if path.is_dir() and (path / "state.json").exists():
+            sessions.append(_run_session(path))
+        elif path.suffix == ".md":
+            sessions.append(_debate_session(path))
+    return sorted(sessions, key=lambda session: session.when, reverse=True)
+
+
+def _run_session(folder):
+    state = {}
+    try:
+        state = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    question = (state.get("settings") or {}).get("question", "")
+    if not question:
+        for name in ("final.md", "master.md"):
+            file = folder / name
+            if file.exists():
+                question = question_from_markdown(file.read_text(encoding="utf-8"))
+                break
+    return Session(folder.name, question, state.get("comment", ""), "run", folder,
+                   session_time(folder.name, folder), state.get("status", "saved"), True)
+
+
+def _debate_session(path):
+    text = path.read_text(encoding="utf-8")
+    state_path = path.with_suffix(".json")
+    can_load = False
+    comment = ""
+    question = question_from_markdown(text)
+    status = "finished" if "## Final summary" in text else "stopped"
+    if state_path.exists():
+        try:
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            comment = state.get("comment", "")
+            question = (state.get("settings") or {}).get("question") or question
+            can_load = "replies" in state and "settings" in state
+            if can_load:
+                replies = state["replies"]
+                status = "finished" if replies and replies[-1].get("data", {}).get(
+                    "position_change") else "stopped"
+        except (OSError, ValueError, TypeError, AttributeError):
+            comment = read_comment(state_path)
+    return Session(path.stem, question, comment, "debate", path,
+                   session_time(path.stem, path), status, can_load)
+
+
+def save_comment(path, comment):
+    """Store a comment on a session that can only be viewed as Markdown."""
+    path = Path(path).with_suffix(".json")
+    data = {}
+    if path.exists():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+    data["comment"] = comment
+    write_atomic(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
+def load_session(session):
+    """Open a saved session so the app can show it, and continue it if it is not finished."""
+    if session.kind == "run":
+        from orchestrator import Run  # imported here, because orchestrator imports this file
+        return Run.load(session.path)
+    return Debate.load(session.path)
+
+
 class Job:
     """Work that calls the CLIs and can be stopped and continued.
 
@@ -622,6 +753,7 @@ class Job:
         self.calls = 0  # how many were made, including failed ones
         self.usages = []  # the Usage of each call that reported one
         self.stopped = False
+        self.comment = ""  # a note from you, shown when this session is listed for loading
         self._schema_path = schema_path  # Codex wants the schema as a file
         self._processes = []  # the CLIs running now
         self._thread = None
@@ -656,6 +788,10 @@ class Job:
         raise NotImplementedError
 
     def to_markdown(self):
+        raise NotImplementedError
+
+    def save_session(self):
+        """Write the files that loading this session later needs."""
         raise NotImplementedError
 
     def stop(self):
@@ -782,6 +918,29 @@ class Debate(Job):
         self._build_prompt = prompt_builder
         self._schema_for = schema_builder
 
+    @classmethod
+    def load(cls, path):
+        """Open a saved debate, to view or continue it."""
+        path = Path(path)
+        if path.suffix == ".json":
+            path = path.with_suffix(".md")
+        try:
+            state = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+            debate = cls(Settings(**state["settings"]))
+            debate.name = state.get("name", path.stem)
+            debate.path = path
+            debate._schema_path = path.with_name(f".{path.stem}.schema.json")
+            debate.replies = [reply_from_json(r) for r in state["replies"]]
+            early = state.get("early_reply")
+            debate.early_reply = reply_from_json(early) if early else None
+            debate.error = state.get("error")
+            debate.calls = state.get("calls", 0)
+            debate.usages = [Usage(**u) for u in state.get("usages", [])]
+            debate.comment = state.get("comment", "")
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            raise DebateError(f"Cannot open the debate in {path}: {type(e).__name__}: {e}")
+        return debate
+
     @property
     def finished(self):
         if self.settings.final_summary:
@@ -824,8 +983,10 @@ class Debate(Job):
 
     def to_markdown(self):
         s = self.settings
-        parts = [f"# Debate\n\n{s.question}",
-                 f"*{describe_models(s)} · up to {s.max_turns} turns each · {s.first} first*"]
+        parts = [f"# Debate\n\n{s.question}"]
+        if self.comment:
+            parts.append(f"**Comment:** {self.comment}")
+        parts.append(f"*{describe_models(s)} · up to {s.max_turns} turns each · {s.first} first*")
         for number, reply in enumerate(self.replies, 1):
             parts.append(reply.to_markdown())
             if agreed(self.replies[:number]):
@@ -838,6 +999,19 @@ class Debate(Job):
 
     def save(self):
         write_atomic(self.path, self.to_markdown())
+        if self.path.parent == DEBATES_DIR:  # a thread inside a run is loaded with that run
+            write_atomic(self.path.with_suffix(".json"),
+                         json.dumps(self._state(), indent=2, ensure_ascii=False) + "\n")
+
+    def save_session(self):
+        self.save()
+
+    def _state(self):
+        return {"name": self.name, "comment": self.comment, "error": self.error,
+                "calls": self.calls, "settings": asdict(self.settings),
+                "usages": [asdict(u) for u in self.usages],
+                "replies": [reply_to_json(r) for r in self.replies],
+                "early_reply": self.early_reply and reply_to_json(self.early_reply)}
 
 
 def positive_int(value):
