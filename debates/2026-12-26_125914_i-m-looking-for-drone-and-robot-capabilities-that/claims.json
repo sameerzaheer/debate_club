@@ -1,0 +1,151 @@
+{
+  "claims": [
+    {
+      "id": "001",
+      "round": 1,
+      "claim": "As of December 2026, at least one company in Canada or the United States commercially sells drone-based cutting of tree branches near power lines, as a service or as a product available to order.",
+      "context": "Drone-based cutting means an uncrewed aircraft carrying a saw or other mechanical cutter that physically cuts branches. Drone inspection, LiDAR mapping, herbicide spraying, and saws hung below crewed helicopters do not count. Commercially sells means a public offer, a paid contract or an orderable product with delivery to customers in Canada or the United States. Foreign manufacturers selling through a North American dealer count. Record pilots and research demonstrations separately. The user reports that three earlier searches found no North American company selling this.",
+      "raised_by": "Claude",
+      "source": "claim",
+      "reopens": "",
+      "new_evidence": "",
+      "status": "cannot_be_checked",
+      "claude": "Neither shown true nor provably false: repeated searches found no public offer, paid contract or orderable product for drone-carried mechanical branch cutting near power lines in Canada or the US, but private utility contracts and unlisted sales cannot be excluded. The nearest US candidate, Linebird, was developing a vegetation-trimming tool in 2023 (Virginia Business), yet a 20 November 2026 article mentions only its wire cutter; written answers from Linebird and the major line-clearance contractors or utilities would help settle it.",
+      "codex": "Cannot be checked conclusively. [Linebird’s catalog](https://linebird.net/products/) offers drone-mounted wire cutters, while [Lineer Robotics](https://www.linkedin.com/posts/mustafa-kemal-isen-16048535_vivatech-vivatechparis-lineerrobotics-activity-7473424348561854465-wEJk) describes a tree cutter attached to the power line itself. A qualifying public offer, paid contract or orderable aircraft-carried branch cutter for US or Canadian power-line work would settle the claim.",
+      "claude_status": "cannot_be_checked",
+      "codex_status": "cannot_be_checked",
+      "note": "Both debaters found no way to settle it.",
+      "folder": "claims/001"
+    },
+    {
+      "id": "002",
+      "round": 1,
+      "claim": "At least 5% of the annual spending by Canadian electric utilities on trimming trees near power lines goes to sites that bucket trucks and ground-based trimming machines cannot reach.",
+      "context": "Sites that cannot be reached include backyard lines, steep slopes, wetlands and off-road rights-of-way where trimming is done by climbing crews, crewed helicopters or similar methods. Bucket trucks are road vehicles with a raised work platform. Trimming excludes herbicide spraying and ground-level brush mowing. If no direct national figure exists, use data from individual utilities such as Hydro One, Hydro-Québec or BC Hydro, or a comparable North American utility, and state the assumptions used.",
+      "raised_by": "Claude",
+      "source": "missing",
+      "reopens": "",
+      "new_evidence": "",
+      "status": "cannot_be_checked",
+      "claude": "The claim is likely but unproven: we found no public Canadian figure that splits tree-trimming spending by site access. US filings point above 5% (a Texas utility, TNMP, is reported to have about 7% to 33% of its regional work out of bucket-truck reach), but they do not show how much of that ground-based trimming machines also cannot reach; Canadian utility invoices coded by access method would settle it.",
+      "codex": "The 5% claim cannot be verified. [Hydro-Québec](https://www.regie-energie.qc.ca/fr/participants/dossiers/R-3854-2013/doc/R-3854-2013-B-0047-Demande-Piece-2013_08_02.pdf#page=14) estimates that 60% of its overhead distribution network runs behind properties, but Canadian trimming expenditures classified by accessibility to both bucket trucks and ground-based machines are needed to establish the national share.",
+      "claude_status": "cannot_be_checked",
+      "codex_status": "cannot_be_checked",
+      "note": "Both debaters found no way to settle it.",
+      "folder": "claims/002"
+    },
+    {
+      "id": "003",
+      "round": 1,
+      "claim": "A drone-carried saw has cut live tree branches at least 7 cm in diameter beside a power line of 10 kV or higher, in field use, while the line stayed energized.",
+      "context": "Field use means work on an operating utility line, not a laboratory or test-yard demonstration. The saw may be rigidly mounted or suspended below the drone. The branch diameter, line voltage and energized status should each be documented, ideally for the same job. Reports exist of Chinese grid crews using cutting drones, and operators in other countries may also count.",
+      "raised_by": "Claude",
+      "source": "claim",
+      "reopens": "",
+      "new_evidence": "",
+      "status": "cannot_be_checked",
+      "claude": "Cannot be checked: field reports show drones cutting branches beside operating-utility lines of 35 kV (China News Service, 2025) and 500 kV (Yangtse Evening Post, December 2026), but none I found gives the diameter of a branch actually cut or says the line stayed energized, and the 500 kV tool, rated for up to 14 cm, is described as scissor-like rather than a saw. A utility job record or operator statement giving cut diameter, voltage and energized status for one saw job would settle it.",
+      "codex": "Unverified. [China News Service](https://www.gx.chinanews.com.cn/kjny/2025-09-10/detail-iheuzpwq9126799.shtml) confirms drone-saw fieldwork beside a 35 kV line (sourced), but establishing the claim requires a field record confirming both a branch cut of at least 7 cm and continued energization during that cut.",
+      "claude_status": "cannot_be_checked",
+      "codex_status": "cannot_be_checked",
+      "note": "Both debaters found no way to settle it.",
+      "folder": "claims/003"
+    },
+    {
+      "id": "004",
+      "round": 1,
+      "claim": "Under Canadian rules in force in December 2026, a drone weighing 25 to 150 kg and fitted with a cutting saw can be flown within visual line of sight near power lines without a Special Flight Operations Certificate, provided the required manufacturer safety assurance declaration is in place.",
+      "context": "The relevant rules are Part IX of the Canadian Aviation Regulations, including the amendments in force since November 2025, and related Transport Canada standards and guidance. A Special Flight Operations Certificate is a case-by-case flight approval. Points to check include maximum weight, distance from people, declaration requirements, and any limits on suspended loads, dropped objects or attached cutting equipment. Assume the operator holds the pilot certificate the rules require and flies in uncontrolled airspace.",
+      "raised_by": "Claude",
+      "source": "claim",
+      "reopens": "",
+      "new_evidence": "",
+      "status": "open",
+      "claude": "",
+      "codex": "",
+      "claude_status": "",
+      "codex_status": "",
+      "note": "",
+      "folder": "claims/004"
+    },
+    {
+      "id": "005",
+      "round": 1,
+      "claim": "Hydro-Québec's vegetation control budget for its distribution network was C$149 million for 2025 and C$160 million for 2026.",
+      "context": "The figures are attributed to filings in Régie de l'énergie docket R-4293-2025, which are also said to show C$62 million for 2018. A July 2025 Hydro-Québec release is said to give a figure near C$60 million, and a February 27, 2024 announcement is said to give C$130 million planned in 2024 for pruning and felling hazardous trees. Distribution lines are lower-voltage local lines; transmission lines are high-voltage long-distance lines. Check whether the figures differ in scope, such as pruning alone versus all vegetation work, or distribution versus transmission.",
+      "raised_by": "both",
+      "source": "claim",
+      "reopens": "",
+      "new_evidence": "",
+      "status": "open",
+      "claude": "",
+      "codex": "",
+      "claude_status": "",
+      "codex_status": "",
+      "note": "",
+      "folder": "claims/005"
+    },
+    {
+      "id": "006",
+      "round": 1,
+      "claim": "A drone cutting crew completes more metres of branch trimming per worker-hour than a conventional climbing or manual crew at power-line sites that a bucket truck cannot reach, counting setup, battery changes, cleanup and all required on-site staff.",
+      "context": "On November 4, 2026, China Energy News reportedly stated that State Grid Suichang personnel in Zhejiang claimed a cutting drone's daily vegetation-clearing output exceeded five times that of manual work. Check what that figure measures, including crew size, and look for other field data. Canadian staffing rules may affect worker-hours: British Columbia's Occupational Health and Safety Regulation section 19.33 is reported to require a certified utility arborist or qualified electrical worker directing pruning within specified distances of energized conductors, plus at least one additional rescue-trained person on site. Whether that section applies to drone cutting should be checked.",
+      "raised_by": "Codex",
+      "source": "claim",
+      "reopens": "",
+      "new_evidence": "",
+      "status": "open",
+      "claude": "",
+      "codex": "",
+      "claude_status": "",
+      "codex_status": "",
+      "note": "",
+      "folder": "claims/006"
+    }
+  ],
+  "skipped": [
+    {
+      "round": 1,
+      "claim": "Hydro One reported a distribution vegetation management unit cost of C$8,026 per kilometre in 2024, against a target of C$3,901.",
+      "reason": "It supports the urgency of one buyer's cost problem, but the Hydro-Québec budget and hard-access share claims bear more directly on market size. Next in line if another round is held."
+    },
+    {
+      "round": 1,
+      "claim": "State Grid Suichang personnel claimed a cutting drone's daily output exceeded five times that of manual work.",
+      "reason": "Merged into the worker-hour productivity claim, which tests the underlying output rather than whether the report was published."
+    },
+    {
+      "round": 1,
+      "claim": "Groupe Holtzinger in France publicly offers drone-based mechanical tree pruning near electrical lines using suspended cutting equipment.",
+      "reason": "An overseas seller does not settle North American competition. Its field work can be used as evidence in the energized-line cutting claim."
+    },
+    {
+      "round": 1,
+      "claim": "British Columbia's Occupational Health and Safety Regulation section 19.33 requires a qualified person directing pruning and an additional rescue-trained person on site.",
+      "reason": "Merged into the worker-hour productivity claim as a staffing factor to check."
+    },
+    {
+      "round": 1,
+      "claim": "Hydro-Québec announced planned expenditure of C$130 million in 2024 for pruning and felling hazardous trees.",
+      "reason": "Merged into the Hydro-Québec budget claim, where the differing figures can be reconciled."
+    },
+    {
+      "round": 1,
+      "claim": "Canadian dealer DronePoint advertises the DJI FlyCart 30 for C$22,895.",
+      "reason": "One dealer's price for one airframe would adjust the prototype budget but is unlikely to change the decision."
+    },
+    {
+      "round": 1,
+      "claim": "Within a single Canadian utility contractor's service territory, historical work orders contain at least 300 crew-days per year of trimming jobs a drone could complete without a separate crew visit or additional outage.",
+      "reason": "It depends on private contractor work orders that public research is unlikely to reach. The hard-access spending share claim tests the same demand question with more accessible data."
+    }
+  ],
+  "suggestions": [
+    "Compact remotely operated ground-based tree trimmers can perform utility line-clearance pruning at some sites inaccessible to standard bucket trucks.",
+    "Canadian electric utilities pay at least 50% more per kilometre for line-clearance trimming done by climbing crews than for the same trimming done from bucket trucks.",
+    "Lineer Robotics has commercially deployed a conductor-mounted tree-trimming robot with an electric utility in Canada or the United States.",
+    "As of December 2026, the New Zealand developers of the AI-driven chainsaw drone for trimming trees near power lines have begun commercial sales or paid field operations in at least one country.",
+    "China Southern Power Grid awarded a framework procurement contract for medium-sized multirotor tree-pruning drones to Guangzhou Youfei Intelligent Equipment Co., Ltd.",
+    "State Grid Nanjing's drone-mounted, scissor-type tree-clearing device, rated for branches up to 14 cm in diameter, cleared tree hazards on the 500 kV Qingdong line in 2026 while the line stayed energized."
+  ]
+}

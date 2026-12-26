@@ -1,0 +1,6 @@
+[server]
+# Only this computer can open the app: the models it runs can read your local files.
+address = "localhost"
+
+[browser]
+gatherUsageStats = false

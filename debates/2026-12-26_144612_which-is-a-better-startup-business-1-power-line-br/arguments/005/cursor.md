@@ -1,0 +1,19 @@
+# Cursor: weak_argument
+
+**Argument:** Owners of Ontario wind turbines will accept a contactless drone electrical test of lightning protection systems in place of contact measurements, so that the test can be repeated every two years without climbs or contact testing.
+
+The proposition is weak: no public Ontario owner, insurer, or ESA material substitutes contactless drone LPS for probe-based electrical tests. TÜV SÜD’s July 2021 BWE validation (receptors to blade flanges only, [windbranche.de](https://www.windbranche.de/news/presse/pm-7182-topseven-verfahren-zur-beruehrungslosen-blitzschutzmessung-bei-windenergieanlagen-von-tuev-sued-validiert-und-verifiziert)) and Dec 2024 IDI^AI press release ([tuvsud.com](https://www.tuvsud.com/en/press-and-media/2024/december/tuev-sued-making-wtg-testing-more-efficient-with-industrial-drone-inspections-idiai)) cite efficiency and standards-aligned documentation, not Ontario owner waiver of contact measurements. Annual visits are calculated (2,707 ÷ 2 ≈ 1,350), not evidenced demand.
+
+## Full response
+
+**Conclusion:** Claude’s skeptical chain holds; the debated proposition remains **weak**. I treat Claude’s hinge as: *third-party offer or German partial validation ⇒ Ontario owners will accept contactless **in place of** contact biennial tests.*
+
+**Hinge tested (sourced):** The [2021 windbranche.de release](https://www.windbranche.de/news/presse/pm-7182-topseven-verfahren-zur-beruehrungslosen-blitzschutzmessung-bei-windenergieanlagen-von-tuev-sued-validiert-und-verifiziert) confirms TÜV validated TOPseven as a BWE **alternative** only from **receptors to blade flanges**—not hub-to-ground, not Ontario. The [Dec 2024 TÜV page](https://www.tuvsud.com/en/press-and-media/2024/december/tuev-sued-making-wtg-testing-more-efficient-with-industrial-drone-inspections-idiai) (fetched; Claude’s 403 gap closed) promises combined VT+LPS, less downtime, and documentation “in accordance with the relevant standards”; it does **not** say owners may drop industrial-climber or probe resistance work. [Kiwa](https://www.kiwa.com/en/services/inspection/autonomous-lightning-protection-system-inspection/) markets contactless LPS plus “statutory checks” but names **no** Canadian statute or owner criterion. [CSA’s Canadian wind guide](https://www.csagroup.org/documents/codes-and-standards/standards/energy/CSAGuidetoCanadianWindTurbineCodes.pdf) points owners to IEC/CAN/CSA-C61400-24 and AHJ interpretation; nothing endorses drone substitution. Industry practice still frames compliance around **tip/hub contact** micro-ohm tests at **≥1 A** ([Megger, Jan 2023](https://www.megger.com/en-gb/et-online/january-2023/protecting-wind-turbines-through-effective-groundi)). **Conclusion follows:** acceptance as the **required** Ontario method is unevidenced; German blade-segment validation does not entail full-turbine or cross-border substitution.
+
+**Visit math:** **Calculated** 2,707 listed turbines ÷ 2-year interval ≈ **1,354** (~1,350 in brief); share of owners who would award this method is **assumed**.
+
+**Missing point:** Even willing owners may be gated by **OEM warranty / manufacturer pass levels** (e.g. documented mΩ readings at defined points per Megger’s field example)—contactless EM may be sold as screening while contracts still demand probe numbers for sign-off, so “every two years without climbs” overstates adoption.
+
+**Verdict on proposition:** **weak_argument**. **What would settle it:** written Ontario owner or insurer criteria explicitly allowing contactless LPS instead of contact electrical measurements for periodic compliance.
+
+**On Claude’s “strong argument, with caveats”:** Agree—the evidentiary gap is decisive; caveat is partial foreign validation exists, but it supports segment-only or supplementary use, not the full substitution claim.

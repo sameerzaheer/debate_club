@@ -1,0 +1,1 @@
+{"type": "object", "properties": {"summary": {"type": "string"}, "full_response": {"type": "string"}}, "required": ["summary", "full_response"], "additionalProperties": false}
