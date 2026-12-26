@@ -1,0 +1,13 @@
+# Codex: moderate_argument
+
+**Argument:** Replacing human corridor brush treatment with drones would imply annual vegetation-management spend in Canada on the order of tens of millions of dollars per year when Hydro One's herbicide program (~15,000 hectares implied from 2023 spend at $1,916/ha, plus a $39.7M request cited for 2028) is combined with contractor-served utilities such as Hydro-Québec and CN, even though not every hectare may be drone-suitable and BC Hydro's 2022–2027 plan excludes aerial herbicide.
+
+Moderate: Hydro One’s 2023 $1,916/ha is specifically brush-control cost, and the cited 15,205 ha supports a roughly $29.1M calculated annual brush-control program; however, neither number isolates herbicide or drone-suitable work, and the Hydro-Québec/CN additions remain unpriced. The $39.7M 2028 item is not established here as vegetation spend, so a national “tens of millions” scale is plausible but not demonstrated as drone-replaceable spend.
+
+## Full response
+
+**Conclusion: moderate_argument.** Cursor’s main objection—that Hydro One’s $1,916/ha is not herbicide-only—holds, but it does not erase the strongest numeric support for the argument. Hydro One defines the measure as the total cost of brush control divided by hectares treated, and reports $1,916/ha for 2023 in its [OEB scorecard](https://www.hydroone.com/abouthydroone/RegulatoryInformation/dxrates/Documents/HONI_JRAP_Settlement%20Commitments_20241220.pdf#page=18). A Hydro One environmental data table reports 15,205 ha of transmission brush-controlled clearing for 2023; multiplied by $1,916, that is **$29.1M calculated**. The actual metric can include mechanical and other brush-control work, so $29.1M is not a drone-addressable herbicide budget.
+
+The argument’s “~15,000 ha” arithmetic is close but not independently established by the supplied spend ÷ rate: the sourced area is 15,205 ha, while 15,205 × $1,916 = $29.1M. Hydro One’s program therefore makes “tens of millions” plausible at the broader brush-control level. But the other cited basis is weak: the $39.7M 2028 figure is not verified here as a vegetation budget, and contractor use by Hydro-Québec/CN does not establish spend. Aerial herbicide exclusions at BC Hydro and suitability limits further constrain the replaceable share. The national conclusion remains possible, not proven.
+
+**Most important missing point:** even Hydro One’s roughly $29.1M comparator is transmission brush control, while the claim concerns replacement of human corridor brush treatment by drones; public evidence here does not show how much of the program is aerially treatable or herbicide-based.

@@ -58,13 +58,18 @@ if triggered("fail"):
     sys.exit(1)
 
 reply = {"summary": name + " summary", "full_response": name + " full"}
-if "You are the moderator" in prompt:
+if "Summarize each disputed argument" in prompt:
+    reply = {number: {"agreement": "none", "disagreement": "Different prices for " + number,
+                      "resolution": "Get comparable quotes.",
+                      "comparison": "| Basis | Total |\\n|---|---|\\n| Drone | $5 |"}
+             for number in schema["required"]}
+elif "You are the moderator" in prompt:
     plan = json.load(open(folder + "/moderator.json"))
     done = folder + "/moderated"
     number = len(open(done).read()) if os.path.exists(done) else 0
     open(done, "a").write("x")
     items = plan[number] if number < len(plan) else []
-    blank = {"context": "Some context", "raised_by": "both", "source": "argument", "reopens": "none",
+    blank = {"claim_details": "none", "context": "Some context", "raised_by": "both", "source": "argument", "reopens": "none",
              "new_evidence": "none", "evidence_from": ["none"], "covers": ["none"]}
     reply = {"open": [{**blank, **item} for item in items],
              "already_on_board": []}
@@ -75,7 +80,8 @@ elif "debating ONE argument" in prompt:
         status = "weak_argument" if "FALSE" in prompt else "strong_argument"
         if "SPLIT" in prompt and name == "codex":
             status = "moderate_argument"
-        if "MOVES" in prompt and "THREAD SO FAR" not in prompt:
+        # The verdicts differ at first and match after reply 4. All other threads end after the openings.
+        if "MOVES" in prompt and "THREAD SO FAR" not in prompt and name == "codex":
             status = "weak_argument"
         reply.update(status=status)
     if "suggested_argument" in schema["properties"]:
@@ -97,7 +103,7 @@ else:
             {"their_position": "their view", "my_position": name + " view", "evidence": "both sides"}]
     reply.update(verdict=name + " verdict", context=name + " context", missing="nobody said this", reopen=[],
                  missing_evidence="none",
-                 arguments=[{"argument": f"{name} argument {i}", "if_wrong": "SECRET-IF-WRONG",
+                 arguments=[{"argument": f"{name} argument {i}", "claim_details": f"{name} nuance {i}", "if_wrong": "SECRET-IF-WRONG",
                              "evidence": f"5 {{x}} * 2 = 10\\n\\nhttps://example.com/{name}/{i}"} for i in range(9)])
     if os.path.exists(folder + "/reopen.json"):
         reply["reopen"] = json.load(open(folder + "/reopen.json"))
@@ -151,10 +157,10 @@ class RunTest(FakeCliTest):
         self.assertEqual(run.status, "finished")
         self.assertEqual([r.speaker for r in run.master_replies],
                          ["Claude", "Codex"] * 3)
-        self.assertEqual([r.speaker for r in run.moderator_replies], ["Claude"] * 5)
+        self.assertEqual([r.speaker for r in run.moderator_replies], ["Claude"] * 4)
         self.assertEqual([r.speaker for r in run.final_replies], ["Claude", "Codex"])
         self.assertEqual(self.statuses(run), ["strong_argument", "weak_argument", "disputed", "strong_argument"])
-        self.assertEqual(run.calls_used, 6 + 5 + 4 * 4 + 2)
+        self.assertEqual(run.calls_used, 6 + 4 + (2 + 2 + 4 + 2) + 1 + 2)  # one dispute summary
         self.assertEqual((self.folder / "logins").read_text(), "x")  # checked once per run
 
         for path in ("state.json", "arguments.json", "master.md", "final.md", "arguments/001/debate.md",
@@ -164,7 +170,7 @@ class RunTest(FakeCliTest):
         self.assertIn("**Verdict: weak_argument**", (run.folder / "arguments/002/debate.md").read_text())
         self.assertIn("Debate rating: position changed modestly", (run.folder / "final.md").read_text())
         state = json.loads((run.folder / "state.json").read_text())
-        self.assertEqual((state["status"], state["calls_used"], state["moderated"]), ("finished", 29, 5))
+        self.assertEqual((state["status"], state["calls_used"], state["moderated"]), ("finished", 23, 5))
 
     def test_both_masters_write_a_final_answer_without_seeing_the_other_one(self):
         self.plan(["A"])
@@ -236,7 +242,8 @@ class RunTest(FakeCliTest):
             self.assertIn("[001] strong_argument\nArgument: A", prompt)
             self.assertIn("Claude (strong_argument): claude summary", prompt)
             self.assertIn(f"Full thread: {run.folder}/arguments/001/debate.md", prompt)
-        self.assertIn("Argument: B", third)
+        self.assertNotIn("Argument: B", third)
+        self.assertIn("Argument: B", last)
         self.assertEqual(["This is your last reply" in p for p in (first, second, third, last)],
                          [False, False, True, True])
         self.assertEqual(["No more arguments" in p for p in (second, third, last)],
@@ -245,7 +252,7 @@ class RunTest(FakeCliTest):
         self.assertIn("about 3 minute(s)", third)
 
     def test_every_reply_starts_with_a_verdict(self):
-        self.plan(["A"])
+        self.plan(["MOVES"])
         run = self.new_run(max_turns=2)
         run.run()
         for file, count in (("master.md", 4), ("final.md", 2), ("arguments/001/debate.md", 4)):
@@ -271,17 +278,50 @@ class RunTest(FakeCliTest):
             self.assertIsNone(run.error)
             self.assertEqual([r.speaker for r in run.master_replies], ["Claude", "Codex"] * 2)
             self.assertEqual(self.statuses(run), ["strong_argument"], run.arguments)
-            self.assertEqual([v["speaker"] for v in run.arguments[0]["history"]], ["Claude", "Codex"] * 2)
+            self.assertEqual([v["speaker"] for v in run.arguments[0]["history"]], ["Claude", "Codex"])
 
-    def test_moderator_gets_the_opening_replies_one_by_one(self):
+    def test_moderator_gets_both_opening_replies_at_once(self):
         self.plan(["A"], ["B"])
-        run = self.new_run(max_turns=2)
+        run = self.new_run(max_turns=2, arguments_per_master=2)
         run.run()
-        first, second = [r.call.prompt for r in run.moderator_replies[:2]]
-        self.assertIn("LATEST REPLY, BY Claude", first)
-        self.assertNotIn("codex argument", first)  # although it was there already
-        self.assertIn("LATEST REPLY, BY Codex", second)
-        self.assertEqual([c["reply"] for c in run.arguments], [1, 2])
+        self.assertEqual([r.title for r in run.moderator_replies],
+                         ["Moderator, after replies 1 and 2", "Moderator, after reply 3"])
+        first = run.moderator_replies[0].call.prompt
+        parts = first.split("REPLY 1, BY Claude\n")[1].split("REPLY 2, BY Codex\n")
+        for part, name, labels in ((parts[0], "claude", ("A1", "A2", "M1")),
+                                   (parts[1], "codex", ("A3", "A4", "M2"))):
+            self.assertTrue(part.startswith(f"Context: {name} context\n"))
+            self.assertEqual(re.findall(r"^- \[(\w+)\]", part, re.M), list(labels))
+        self.assertIn("need the same investigation", first)
+        self.assertEqual([c["reply"] for c in run.arguments], [2, 3])
+
+    def test_a_run_saved_when_the_moderator_got_the_openings_one_by_one_can_be_continued(self):
+        self.plan(["B"], ["C"])
+        (self.folder / "fail").write_text("You are the moderator")
+        run = self.new_run(max_turns=2, arguments_per_master=1)
+        run.run()
+        self.assertIn("something broke", run.error)
+        path = run.folder / "state.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "moderated": 1}))
+        path = run.folder / "arguments.json"
+        path.write_text(json.dumps({**json.loads(path.read_text()), "arguments": [
+            {"id": "001", "argument": "A", "reply": 1, "raised_by": "Claude", "status": "open"}]}))
+        (self.folder / "fail").unlink()
+        run = Run.load(run.folder)
+        run.run()
+        self.assertTrue(run.finished)
+        self.assertEqual([(c["argument"], c["reply"], c["status"]) for c in run.arguments], [
+            (name, reply, "strong_argument") for name, reply in (("A", 1), ("B", 2), ("C", 3))])
+        self.assertNotIn("REPLY 1", run.moderator_replies[0].call.prompt)  # it had seen that one
+
+    def test_a_run_saved_with_a_separate_limit_for_the_board_can_be_opened(self):
+        run = self.new_run(arguments_per_master=3)
+        run._save()
+        path = run.folder / "state.json"
+        state = json.loads(path.read_text())
+        state["settings"]["new_arguments_per_reply"] = 7
+        path.write_text(json.dumps(state))
+        self.assertEqual(Run.load(run.folder).settings, run.settings)
 
     def test_an_early_second_reply_survives_a_restart(self):
         self.plan(["A"])
@@ -305,7 +345,7 @@ class RunTest(FakeCliTest):
         run.run()
         self.assertTrue(run.finished)
         self.assertEqual([r.disagreements for r in run.master_replies], [None, None, [], []])
-        self.assertEqual([c["argument"] for c in run.arguments], ["A", "B", "C"])
+        self.assertEqual([c["argument"] for c in run.arguments], ["A", "B"])
         self.assertIn("nothing sent. The debate ended here", run.board_note(4))
         self.assertEqual(Run.load(run.folder).board_note(4), run.board_note(4))
 
@@ -314,21 +354,22 @@ class RunTest(FakeCliTest):
         run = self.new_run(max_turns=2)
         run.run()
         self.assertTrue(run.finished)
-        self.assertEqual((len(run.master_replies), run.calls_used), (4, 9))
+        self.assertEqual((len(run.master_replies), run.calls_used), (4, 8))
         self.assertNotIn("ARGUMENT BOARD:", run.final_replies[0].call.prompt)
 
     def test_says_after_each_reply_what_the_board_did(self):
-        self.plan(["A", "B is FALSE", "C"], [], ["D"])
+        self.plan(["A", "B is FALSE", "C"], [])
         run = self.new_run(max_turns=2, max_arguments=4)
         run.run()
         self.assertEqual([run.board_note(turn) for turn in range(1, 5)], [
+            "**Argument board:** the moderator gets the arguments of both opening replies together. See "
+            "reply 2.",
             "**Argument board:** 3 argument(s) sent. Results: 2 strong argument, 1 weak argument.",
             "**Argument board:** nothing sent. Every argument in this reply was on the board already.",
-            "**Argument board:** 1 argument(s) sent. Results: 1 strong argument.",
             "**Argument board:** nothing sent, because this was the last reply."])
         text = (run.folder / "master.md").read_text()
-        self.assertIn(run.board_note(1) + "\n\n- **001, strong argument:** A\n", text)
-        self.assertLess(text.index(run.board_note(1)), text.index("## Reply 2 of 4"))
+        self.assertIn(run.board_note(2) + "\n\n- **001, strong argument:** A\n", text)
+        self.assertLess(text.index(run.board_note(2)), text.index("## Reply 3 of 4"))
 
     def test_one_turn_each(self):
         run = self.new_run(max_turns=1)
@@ -341,14 +382,14 @@ class RunTest(FakeCliTest):
     # --- What each call receives ---
 
     def test_threads_never_see_who_made_the_argument_or_why(self):
-        self.plan([{"argument": "A", "raised_by": "Claude", "source": "missing"}])
+        self.plan([{"argument": "MOVES", "raised_by": "Claude", "source": "missing"}])
         run = self.new_run(max_turns=2)
         run.run()
         prompts = self.prompts("debating ONE argument")
         self.assertEqual(len(prompts), 4)
         prompts[:2] = sorted(prompts[:2], reverse=True)  # the openings start together: Codex, Claude
         for prompt in prompts:
-            self.assertIn("ARGUMENT:\nA\n\nCONTEXT:\nSome context", prompt)
+            self.assertIn("ARGUMENT:\nMOVES\n\nCONTEXT:\nSome context", prompt)
             self.assertNotIn("NEW EVIDENCE", prompt)
             for secret in ("SECRET-IF-WRONG", "raised", "missing\"", "claude argument", "MASTER DEBATE",
                            "ARGUMENT BOARD", "INSTRUCTIONS FROM THE USER"):
@@ -360,10 +401,33 @@ class RunTest(FakeCliTest):
         self.assertNotIn("codex full", prompts[1])
         self.assertEqual(["conclusion is wrong. Then say whether that case succeeds." in p for p in prompts],
                          [False, False, True, True])
-        self.assertEqual(["This may be your last reply" in p for p in prompts],
-                         [False, False, True, True])
-        self.assertIn("[Reply 1 of 4 by Codex, verdict: strong_argument]\ncodex full", prompts[2])
+        self.assertTrue(all("This may be your last reply" in p for p in prompts))
+        self.assertIn("[Reply 1 of 4 by Codex, verdict: weak_argument]\ncodex full", prompts[2])
         self.assertIn("[Reply 2 of 4 by Claude, verdict: strong_argument]\nclaude full", prompts[2])
+
+    def test_claim_details_go_wherever_the_argument_goes(self):
+        self.plan([{"argument": "MOVES", "claim_details": "Only above 10 trees"}, "B"],
+                  [{"argument": "Again", "reopens": "001", "new_evidence": "a new filing",
+                    "claim_details": "Only above 20 trees"}])
+        run = self.new_run(max_turns=2)
+        run.run()
+        self.assertIsNone(run.error)
+        prompts = self.prompts("ARGUMENT:\nMOVES\n\nCLAIM DETAILS (part of the argument):\n"
+                               "Only above 10 trees\n\nCONTEXT:")
+        self.assertEqual(len(prompts), 4)  # both debaters, in every reply
+        for prompt in self.prompts("ARGUMENT:\nB\n"):
+            self.assertNotIn("CLAIM DETAILS", prompt)
+        board = "Argument: MOVES\nClaim details: Only above 10 trees\n"
+        for reply in (run.master_replies[2], run.moderator_replies[1], run.final_replies[0]):
+            self.assertIn(board, reply.call.prompt)
+        self.assertIn("- claude argument 0 claude nuance 0\n", run.master_replies[3].call.prompt)
+        self.assertIn("**Claim details:** Only above 20 trees", run.to_markdown())
+        path = run.folder / "arguments.json"
+        board = json.loads(path.read_text())
+        for argument in board["arguments"]:
+            del argument["claim_details"]  # as in a run saved before this was added
+        path.write_text(json.dumps(board))
+        self.assertEqual([c["claim_details"] for c in Run.load(run.folder).arguments], [""] * 3)
 
     def test_every_reply_in_a_thread_has_a_verdict(self):
         self.plan([{"argument": "MOVES", "raised_by": "Claude"}])
@@ -371,12 +435,12 @@ class RunTest(FakeCliTest):
         run.run()
         argument = run.arguments[0]
         self.assertEqual(orchestrator.verdict_path(argument),
-                         "Codex weak → Claude weak → Codex strong → Claude strong")
+                         "Codex weak → Claude strong → Codex strong → Claude strong")
         self.assertEqual(argument["status"], "strong_argument")  # only the last ones count
         thread = (run.folder / "arguments/001/debate.md").read_text()
         self.assertEqual(re.findall(r"\*\*Verdict: (\w+)", thread),
-                         ["weak_argument"] * 2 + ["strong_argument"] * 2)
-        self.assertIn("Verdict after each reply: Codex weak → Claude weak → Codex strong", run.to_markdown())
+                         ["weak_argument"] + ["strong_argument"] * 3)
+        self.assertIn("Verdict after each reply: Codex weak → Claude strong → Codex strong", run.to_markdown())
         self.assertEqual(Run.load(run.folder).arguments, run.arguments)
 
     def test_a_thread_ends_when_both_debaters_agree(self):
@@ -384,57 +448,115 @@ class RunTest(FakeCliTest):
         run = self.new_run(max_turns=2, thread_turns=4)
         run.run()
         self.assertIsNone(run.error)
-        self.assertEqual([len(c["history"]) for c in run.arguments], [4, 4, 8])
+        self.assertEqual([len(c["history"]) for c in run.arguments], [2, 4, 8])
         self.assertEqual(self.statuses(run), ["strong_argument", "strong_argument", "disputed"])
-        self.assertEqual(run.calls_used, 4 + 3 + 4 + 4 + 8 + 2)
+        self.assertEqual(run.calls_used, 4 + 2 + 2 + 4 + 8 + 1 + 2)
         notes = [debate.SAME_VERDICT_NOTE in (run.folder / c["folder"] / "debate.md").read_text()
                  for c in run.arguments]
         self.assertEqual(notes, [True, True, False])
         self.assertIn("suggested by claude", run.moderator_replies[1].call.prompt)  # not lost
-        self.assertEqual(["after 8 replies at the latest" in p for p in self.prompts("ARGUMENT:\nSPLIT\n")],
-                         [False] * 2 + [True] * 6)
+        split = " ".join(" ".join(self.prompts("ARGUMENT:\nSPLIT\n")).split())
+        self.assertEqual(split.count("after 8 replies at the latest"), 8)
+
+    def test_disputes_are_summarized_together_for_readers_only(self):
+        self.plan(["SPLIT A", "Undisputed", {"argument": "SPLIT B", "context": "none"}])
+        run = self.new_run(max_turns=2, moderator="Codex")
+        run.run()
+        self.assertIsNone(run.error)
+        self.assertEqual(len(run.dispute_replies), 1)
+        reply = run.dispute_replies[0]
+        self.assertEqual(reply.speaker, "Codex")
+        self.assertIn("claude full", reply.call.prompt)
+        self.assertIn("codex full", reply.call.prompt)
+        self.assertNotIn("Undisputed", reply.call.prompt)
+        self.assertEqual(run.arguments[2]["context"], "")
+        self.assertIsNone(run.arguments[1]["dispute"])
+        self.assertNotIn("Different prices", run._board_text())
+        self.assertTrue(all(not orchestrator.verdict_path(c) for c in run.arguments))
+        exported = run.to_markdown()
+        for number in ("001", "003"):
+            self.assertIn(f"Different prices for {number}", exported)
+        self.assertNotIn("What they agree on", exported)
+        self.assertNotIn("Verdict after each reply", exported)
+        self.assertIn("| Drone | $5 |", exported)
+        self.assertIn("Get comparable quotes.", exported)
+        loaded = Run.load(run.folder)
+        self.assertEqual(loaded.to_markdown(), exported)
+        self.assertEqual(loaded.dispute_replies, run.dispute_replies)
+        self.assertEqual(len(run.usages), run.calls_used)
+
+    def test_dispute_summaries_never_displace_threads_or_final_answers(self):
+        self.plan(["SPLIT A"], ["SPLIT B"])
+        run = self.new_run(max_turns=2, max_calls=16)
+        run.run()
+        self.assertTrue(run.finished)
+        self.assertEqual(run.calls_used, 16)
+        self.assertEqual(self.statuses(run), ["disputed", "disputed"])
+        self.assertFalse(run.dispute_replies)
+
+    def test_failed_dispute_summary_preserves_verdicts(self):
+        self.plan(["SPLIT"])
+        (self.folder / "fail").write_text("Summarize each disputed argument")
+        run = self.new_run(max_turns=1)
+        run.run()
+        self.assertTrue(run.finished)
+        self.assertEqual(self.statuses(run), ["disputed"])
+        self.assertEqual(len(run.verdicts(run.arguments[0])), 2)
+        self.assertFalse(run.dispute_replies)
+
+    def test_suggestions_are_kept_when_a_thread_ends_after_the_openings(self):
+        self.plan(["A"], [])
+        run = self.new_run(max_turns=2)
+        run.run()
+        self.assertEqual(len(run.arguments[0]["history"]), 2)
+        for name in ("claude", "codex"):
+            self.assertIn(f"suggested by {name}", run.moderator_replies[1].call.prompt)
 
     def test_moderator_gets_arguments_but_not_the_full_answers(self):
         self.plan(["A"], [])
         run = self.new_run(arguments_per_master=2, max_turns=2)
         run.run()
-        first, second, third = [r.call.prompt for r in run.moderator_replies]
-        self.assertNotIn("Significant disagreements:", first + second)  # they had not seen each other
+        first, second = [r.call.prompt for r in run.moderator_replies]
+        self.assertNotIn("Significant disagreements:", first)  # they had not seen each other
         self.assertIn("- [D1] The other model says: their view Claude says: claude view\n"
-                      "  Evidence: both sides", third)
-        self.assertNotIn("claude argument", second)  # it saw those after the first reply
-        self.assertIn("LATEST REPLY, BY Claude", third)
+                      "  Evidence: both sides", second)
+        self.assertNotIn("codex argument", second)  # it saw those in the first round
+        self.assertIn("REPLY 3, BY Claude", second)
+        self.assertNotIn("REPLY 1", second)
         self.assertIn("claude argument 1", first)
         self.assertNotIn("claude argument 2", first)  # over the limit per master
         self.assertNotIn("claude full", first)
         self.assertNotIn("SUGGESTED BY EARLIER THREADS", first)
         self.assertIn("- [S1] suggested by claude\n  Evidence: thread evidence from claude", second)
-        self.assertIn("- [A1] claude argument 0 (If wrong: SECRET-IF-WRONG)\n  Evidence: 5 {x}", first)
+        self.assertIn("- [A1] claude argument 0 (If wrong: SECRET-IF-WRONG)\n  Claim details: claude nuance 0\n"
+                      "  Evidence: 5 {x}", first)
         self.assertIn("Missing argument:\n- [M1] nobody said this", first)
         self.assertIn("[001] strong_argument", second)
         self.assertNotIn(str(run.folder), second)
 
     def test_threads_get_the_evidence_word_for_word(self):
-        self.plan([{"argument": "A", "evidence_from": ["A2", "A1", "A2", "M1", "none"]}],
-                  ["B", {"argument": "C", "evidence_from": ["S1"]},
-                   {"argument": "A again", "reopens": "001", "new_evidence": "a new filing",
-                    "evidence_from": ["A1", "S1"]}],
-                  [{"argument": "D", "evidence_from": ["D1", "A1"]}])
+        # Of both masters: A1 to A5 are Claude's arguments, A6 to A10 are Codex's.
+        long = {"context": "MOVES"}  # so that every thread has four replies
+        self.plan([{**long, "argument": "A", "evidence_from": ["A2", "A6", "A2", "M1", "none"]}],
+                  [{**long, "argument": "B"}, {**long, "argument": "C", "evidence_from": ["S1"]},
+                   {**long, "argument": "A again", "reopens": "001", "new_evidence": "a new filing",
+                    "evidence_from": ["A1", "S1"]},
+                   {**long, "argument": "D", "evidence_from": ["D1", "A1"]}])
         run = self.new_run(max_turns=2)
         run.run()
         self.assertIsNone(run.error)
         claude = ["5 {x} * 2 = 10\n\nhttps://example.com/claude/" + str(i) for i in range(2)]
         codex = "5 {x} * 2 = 10\n\nhttps://example.com/codex/0"
-        expected = {"A": f"{claude[1]}\n\n{claude[0]}", "B": "",
+        expected = {"A": f"{claude[1]}\n\n{codex}", "B": "",
                     "C": "thread evidence from claude",
-                    "A again": f"{claude[1]}\n\n{claude[0]}\n\n{codex}\n\nthread evidence from claude",
+                    "A again": f"{claude[1]}\n\n{codex}\n\n{claude[0]}\n\nthread evidence from claude",
                     "D": f"both sides\n\n{claude[0]}"}
         self.assertEqual({c["argument"]: c["evidence"] for c in run.arguments}, expected)
         for argument, evidence in expected.items():
             prompts = self.prompts(f"ARGUMENT:\n{argument}\n\n")
             self.assertEqual(len(prompts), 4)  # both debaters, in every reply
             for prompt in prompts:
-                self.assertEqual("NOTES SO FAR" in prompt, bool(evidence))
+                self.assertEqual("EVIDENCE SO FAR" in prompt, bool(evidence))
                 self.assertIn(evidence and f"\n{evidence}\n\n", prompt)
                 self.assertNotIn("SECRET-IF-WRONG", prompt)
         self.assertEqual(Run.load(run.folder).arguments, run.arguments)
@@ -462,10 +584,10 @@ class RunTest(FakeCliTest):
         self.assertEqual((self.statuses(run), run.arguments[0]["evidence"]), (["strong_argument"], ""))
 
     def test_only_masters_get_the_users_instructions(self):
-        self.plan(["A"])
+        self.plan(["MOVES"])
         self.new_run(max_turns=2, instructions="Be nice.").run()
         self.assertEqual(len(self.prompts("Be nice.")), 4)
-        self.assertEqual(len(self.prompts("TIME TARGET")), 4 + 3 + 4 + 2)
+        self.assertEqual(len(self.prompts("TIME TARGET")), 4 + 2 + 4 + 2)
 
     def test_who_opens_a_thread(self):
         settings = RunSettings("Q?")
@@ -479,7 +601,7 @@ class RunTest(FakeCliTest):
     # --- Rules enforced by code ---
 
     def test_reopening(self):
-        self.plan(["A"], [{"argument": "A again", "source": "reopened", "reopens": "001",
+        self.plan(["A"], [{"argument": "MOVES", "source": "reopened", "reopens": "001",
                            "new_evidence": "a new filing"}])
         (self.folder / "reopen.json").write_text(json.dumps(
             [{"argument_id": "none", "new_evidence": "none"}]))
@@ -509,40 +631,40 @@ class RunTest(FakeCliTest):
 
     def test_limits_keep_the_moderators_order(self):
         self.plan(list("ABCDE"), list("FGHIJ"))
-        run = self.new_run(new_arguments_per_reply=3, max_arguments=4)
+        run = self.new_run(arguments_per_master=1, max_arguments=4)
         run.run()
-        self.assertEqual([c["argument"] for c in run.arguments], list("ABCDEFGHIJ"))
-        # A, B and C now, D after the next reply, and then the total is reached.
-        self.assertEqual(self.statuses(run), ["strong_argument"] * 4 + ["not_debated"] * 6)
+        self.assertEqual([c["argument"] for c in run.arguments], list("ABCDE"))
+        # The total is reached right after the two openings, so the moderator is not asked again.
+        self.assertEqual(self.statuses(run), ["strong_argument"] * 4 + ["not_debated"])
         self.assertEqual({c["note"] for c in run.arguments[4:]}, {orchestrator.LIMIT_REACHED})
 
-    def test_arguments_over_the_limit_per_reply_wait_for_a_later_round(self):
-        self.plan(list("ABCDE"), ["F"])
-        run = self.new_run(max_turns=2, new_arguments_per_reply=2)
+    def test_every_argument_is_debated_before_the_next_reply(self):
+        self.plan(list("ABCDE"), list("FGH"))  # both more than arguments_per_master
+        run = self.new_run(max_turns=2, arguments_per_master=1)
         run.run()
-        self.assertEqual(self.statuses(run), ["strong_argument"] * 6)
-        third, last = [r.call.prompt for r in run.master_replies[2:]]
-        self.assertEqual((third.count("] strong_argument\n"), third.count("] waiting\n")), (4, 2))
-        self.assertEqual((last.count("] strong_argument\n"), last.count("] waiting\n")), (6, 0))
-        self.assertIn("5 argument(s) sent. Results: 5 strong", run.board_note(1))
+        self.assertEqual(self.statuses(run), ["strong_argument"] * 8)
+        self.assertEqual([r.call.prompt.count("] strong_argument\n") for r in run.master_replies[2:]], [5, 8])
+        self.assertIn("5 argument(s) sent. Results: 5 strong", run.board_note(2))
 
-    def test_what_still_waits_after_the_last_reply_is_debated_before_the_final_answers(self):
-        self.plan(list("ABCDE"))
-        run = self.new_run(max_turns=2, new_arguments_per_reply=1)
+    def test_arguments_that_waited_in_an_older_run_are_debated_when_it_continues(self):
+        self.plan(["A"])
+        (self.folder / "fail").write_text("Reply 1 of 4")  # so that it stops after the first round
+        run = self.new_run(max_turns=2, max_arguments=3)
         run.run()
-        self.assertEqual(self.statuses(run), ["strong_argument"] * 5)
-        self.assertEqual(run.master_replies[-1].call.prompt.count("] waiting\n"), 2)
-        self.assertEqual(run.final_replies[0].call.prompt.count("] strong_argument\n"), 5)
-
-    def test_nothing_more_is_debated_once_the_masters_agree(self):
-        self.plan(list("ABCDE"))
-        (self.folder / "agree").touch()
-        run = self.new_run(new_arguments_per_reply=1)
+        self.assertEqual((len(run.master_replies), self.statuses(run)), (2, ["strong_argument"]))
+        (self.folder / "fail").unlink()
+        path = run.folder / "arguments.json"
+        board = json.loads(path.read_text())
+        board["arguments"] += [{"id": number, "argument": name, "reply": 2, "status": "waiting",
+                                "reopens": reopens}
+                               for number, name, reopens in (("002", "A again", "001"), ("003", "B", ""),
+                                                             ("004", "C", ""))]
+        path.write_text(json.dumps(board))
+        run = Run.load(run.folder)
+        self.assertEqual(self.statuses(run), ["superseded", "open", "open", "not_debated"])  # 3 in total
         run.run()
         self.assertTrue(run.finished)
-        self.assertEqual((len(run.master_replies), len(run.final_replies)), (4, 2))
-        self.assertEqual(self.statuses(run), ["strong_argument"] * 3 + ["not_debated"] * 2)
-        self.assertEqual({c["note"] for c in run.arguments[3:]}, {orchestrator.MASTERS_AGREED})
+        self.assertEqual(run.master_replies[2].call.prompt.count("] strong_argument\n"), 2)
 
     # --- The moderator may merge, but not reject ---
 
@@ -553,9 +675,14 @@ class RunTest(FakeCliTest):
         run.run()
         self.assertEqual([(c["argument"], c["source"], c["raised_by"]) for c in run.arguments], [
             ("Neutral", "argument", "both"), ("claude argument 0", "argument", "Claude"),
-            ("claude argument 2", "argument", "Claude"), ("nobody said this", "missing", "both")])
-        self.assertEqual(self.statuses(run), ["strong_argument"] * 4)
+            ("claude argument 2", "argument", "Claude"), ("nobody said this", "missing", "both"),
+            *[(f"codex argument {i}", "argument", "Codex") for i in range(3)],
+            ("nobody said this", "missing", "both")])
+        self.assertEqual(self.statuses(run), ["strong_argument"] * 8)
+        self.assertEqual(run.arguments[4]["context"], "codex context")  # from the reply it came from
         self.assertEqual(run.arguments[1]["context"], "claude context")
+        self.assertEqual([c["claim_details"] for c in run.arguments[:4]],  # "none" means empty
+                         ["", "claude nuance 0", "claude nuance 2", ""])
         self.assertIn("https://example.com/claude/0", run.arguments[1]["evidence"])
         self.assertIn("https://example.com/claude/1", run.arguments[0]["evidence"])  # what it covers
         self.assertFalse(self.prompts("SECRET-IF-WRONG")[1:])  # only the moderator saw that
@@ -563,8 +690,8 @@ class RunTest(FakeCliTest):
 
     def test_a_disagreement_that_is_left_out_is_opened_without_names(self):
         self.open_what_is_left_out()
-        everything = [{"argument": "All", "covers": ["A1", "M1"]}]
-        self.plan(everything, everything, everything)
+        self.plan([{"argument": "All", "covers": ["A1", "A2", "M1", "M2"]}],
+                  [{"argument": "Rest", "covers": ["A1", "M1"]}])
         run = self.new_run(max_turns=2, arguments_per_master=1)
         run.run()
         added = [c for c in run.arguments if c["source"] == "disagreement"]
@@ -573,21 +700,23 @@ class RunTest(FakeCliTest):
 
     def test_merging_is_allowed_and_shown(self):
         self.open_what_is_left_out()
-        self.plan([{"argument": "Both", "covers": ["A1", "A2", "M1", "A1"]}],
-                  [{"argument": "New", "covers": ["A2", "M1"]}])
-        run = self.new_run(max_turns=2, arguments_per_master=2)
+        self.plan([{"argument": "Both", "covers": ["A1", "A2", "M1", "M2", "A1"]}],
+                  [{"argument": "New", "covers": ["M1"]}])
+        run = self.new_run(max_turns=2, arguments_per_master=1)
         (self.folder / "agree").touch()
         with mock.patch.object(Run, "_ask_moderator", autospec=True, side_effect=self.same_as_001):
             run.run()
-        self.assertEqual([c["argument"] for c in run.arguments[:2]], ["Both", "New"])
-        self.assertEqual([(s["argument"], s["reason"]) for s in run.skipped if s["reply"] < 3
-                          and s["reason"] != orchestrator.NOT_CHOSEN], [
-            ("claude argument 1", "Merged into 001"), ("nobody said this", "Merged into 001"),
-            ("nobody said this", "Merged into 002"), ("codex argument 0", "Same point as 001. the same")])
+        self.assertEqual([c["argument"] for c in run.arguments], ["Both", "New"])
+        self.assertEqual(run.arguments[0]["evidence"].count("https://"), 2)  # of both masters
+        self.assertEqual([(s["reply"], s["argument"], s["reason"]) for s in run.skipped
+                          if s["reason"] != orchestrator.NOT_CHOSEN], [
+            (2, "codex argument 0", "Merged into 001"), (1, "nobody said this", "Merged into 001"),
+            (2, "nobody said this", "Merged into 001"),
+            (3, "claude argument 0", "Same point as 001. the same")])
 
     def same_as_001(self, run, turn, ask=Run._ask_moderator):
-        """From the second reply on, the moderator says that A1 is on the board already."""
-        if turn == 2:
+        """In the second round, the moderator says that A1 is on the board already."""
+        if turn == 3:
             (self.folder / "same.json").write_text(json.dumps(
                 [{"item": "A1", "same_as": "001", "reason": "the same"}]))
         return ask(run, turn)
@@ -612,11 +741,12 @@ class RunTest(FakeCliTest):
         self.plan([{"argument": "Again", "covers": ["A1", "M1"], "reopens": "none", "source": "reopened"}])
         run = self.new_run(max_turns=1, arguments_per_master=1)
         run.run()
-        self.assertEqual([c["argument"] for c in run.arguments], ["claude argument 0", "nobody said this"])
+        self.assertEqual([c["argument"] for c in run.arguments], [
+            "claude argument 0", "nobody said this", "codex argument 0", "nobody said this"])
 
     def test_a_reopen_request_with_new_evidence_is_always_followed(self):
         self.open_what_is_left_out()
-        self.plan([{"argument": "A", "covers": ["A1", "M1"]}])
+        self.plan([{"argument": "A", "covers": ["A1", "A2", "M1", "M2"]}])
         (self.folder / "agree").touch()
         run = self.new_run(max_turns=1, arguments_per_master=1)
         run.run()
@@ -624,43 +754,50 @@ class RunTest(FakeCliTest):
         run._add_to_board({"open": [], "already_on_board": []}, 1, 5)
         again = run.arguments[-1]
         self.assertEqual((again["argument"], again["reopens"], again["new_evidence"], again["status"]),
-                         ("A", "001", "a new filing", "waiting"))
-        self.assertEqual(run.arguments[0]["status"], "strong_argument")  # until the new one starts
-        run._open_waiting(9)
+                         ("A", "001", "a new filing", "open"))
         self.assertEqual(run.arguments[0]["status"], "superseded")
+
+    def test_a_reopened_argument_without_room_keeps_its_result(self):
+        self.plan(["A"])
+        run = self.new_run(max_turns=1)
+        run.run()
+        again = {"argument": "A", "claim_details": "", "context": "", "covers": [], "evidence_from": [],
+                 "raised_by": "both", "source": "reopened", "reopens": "001", "new_evidence": "a new filing"}
+        run._add_to_board({"open": [again], "already_on_board": []}, 1, 0)
+        self.assertEqual(self.statuses(run), ["strong_argument", "not_debated"])
+        self.assertEqual(run.arguments[1]["note"], orchestrator.LIMIT_REACHED)
 
     def test_suggestions_of_threads_stay_optional(self):
         self.plan(["A"], [{"argument": "Chosen", "covers": ["S1"], "source": "suggestion"},
                           {"argument": "No room", "covers": ["S2"], "source": "suggestion"}, "B"])
-        run = self.new_run(max_turns=2, new_arguments_per_reply=2)
+        run = self.new_run(max_turns=2, arguments_per_master=2)
         run.run()
         self.assertEqual([c["argument"] for c in run.arguments], ["A", "B", "Chosen"])  # masters first
-        self.assertIn({"reply": 2, "argument": "suggested by codex", "reason": orchestrator.NOT_CHOSEN},
+        self.assertIn({"reply": 3, "argument": "suggested by codex", "reason": orchestrator.NOT_CHOSEN},
                       run.skipped)
 
     def test_call_limit_leaves_enough_for_the_rest(self):
-        self.plan(list("ABCDE"), list("FGHIJ"))
+        self.plan([f"SPLIT {name}" for name in "ABCDE"], list("FGHIJ"))  # threads that use every reply
         run = self.new_run(max_calls=21)
         run.run()
         self.assertTrue(run.finished)
         self.assertLessEqual(run.calls_used, 21)
-        # 21 calls - 13 for everything else = 2 threads of 4. Without room, the moderator is not asked, so
-        # at the end 4 calls are left for one more.
-        self.assertEqual(self.statuses(run), ["strong_argument"] * 3 + ["not_debated"] * 2)
+        # 21 calls - 12 for everything else = 2 threads of 4. Without room, the moderator is not asked.
+        self.assertEqual(self.statuses(run), ["disputed"] * 2 + ["not_debated"] * 3)
         self.assertEqual(len(run.master_replies), 6)  # it goes on without the board
-        self.assertIn("the limit on arguments or calls", run.board_note(2))
+        self.assertIn("the limit on arguments or calls", run.board_note(3))
         with self.assertRaises(DebateError):
-            self.new_run(max_calls=12)
+            self.new_run(max_calls=11)
 
     def test_longest_run(self):
         settings = RunSettings("Q?")
         self.assertEqual((settings.max_turns, settings.thread_turns), (5, 4))
-        self.assertEqual(settings.longest_run, 21 + 20 * 8)  # room for every argument
-        self.assertEqual(settings.longest_run, settings.max_calls)
-        self.assertEqual(RunSettings("Q?", max_calls=100).longest_run, 21 + 9 * 8)  # only 9 fit
-        self.assertEqual(RunSettings("Q?", max_turns=1).longest_run, 5 + 20 * 8)
+        self.assertEqual(settings.longest_run, 181)  # room for every argument and one summary
+        self.assertLessEqual(settings.longest_run, settings.max_calls)
+        self.assertEqual(RunSettings("Q?", max_calls=99).longest_run, 99)
+        self.assertEqual(RunSettings("Q?", max_turns=1).longest_run, 5 + 20 * 8 + 1)
         # One at a time: 10 for both openings, 3 for each other call. Threads: 7 steps, 7 rounds.
-        self.assertEqual(settings.longest_minutes, 10 + 19 * 3 + 7 * 7 * 3)
+        self.assertEqual(settings.longest_minutes, 10 + 18 * 3 + 7 * 7 * 3 + 8)
 
     def test_argument_numbers(self):
         self.assertEqual([argument_number(t) for t in ("1", "#001", "argument 12", "none", "")],
@@ -677,7 +814,7 @@ class RunTest(FakeCliTest):
         self.assertEqual(self.statuses(run), ["strong_argument", "not_debated"])
         self.assertIn("something broke", run.arguments[1]["note"])
         self.assertIn("The thread failed", run.final_replies[0].call.prompt)
-        self.assertEqual(run.calls_used, 4 + 3 + 4 + 2 + 2)  # both failed openings count
+        self.assertEqual(run.calls_used, 4 + 2 + 2 + 2 + 2)  # both failed openings count
 
     def test_usage_limit_pauses_and_continue_finishes(self):
         self.plan(["A", "BAD", "C"])
@@ -696,7 +833,7 @@ class RunTest(FakeCliTest):
         self.assertTrue(run.finished)
         self.assertEqual(self.statuses(run), ["strong_argument"] * 3)
         self.assertEqual(len(self.prompts("ARGUMENT:\nA\n")), before)  # not checked again
-        self.assertEqual(len(run.moderator_replies), 3)  # not asked twice after a reply
+        self.assertEqual(len(run.moderator_replies), 2)  # not asked twice after a reply
 
     def test_every_thread_failing_pauses_once(self):
         self.plan(["A", "B"])
@@ -754,12 +891,12 @@ class RunTest(FakeCliTest):
     # --- Costs ---
 
     def test_costs_cover_every_call_and_survive_a_restart(self):
-        self.plan(["A", "B"])
+        self.plan(["MOVES", "B"])
         run = self.new_run(max_turns=2, models={"Codex": "good"})
         run.run()
         self.assertEqual(len(run.usages), run.calls_used)
         final = (run.folder / "final.md").read_text()
-        for step in ("Reply 1 of 4", "Moderator, after reply 1", "Argument 001", "Argument 002",
+        for step in ("Reply 1 of 4", "Moderator, after replies 1 and 2", "Argument 001", "Argument 002",
                      "Reply 4 of 4", "Final answer"):
             self.assertIn(f"| {step} | ", final)
         self.assertIn("| Argument 001 | Codex | good | 800 | 1,200 | 86 | $1.40 |", final)  # 2 calls
@@ -770,10 +907,11 @@ class RunTest(FakeCliTest):
         self.assertEqual(loaded.final_replies[1].usage, run.final_replies[1].usage)
 
     def test_finished_replies_of_a_failed_thread_are_counted(self):
-        self.plan(["A"])
-        (self.folder / "fail").write_text("[Reply 1 of 4")
+        self.plan(["MOVES"])
+        (self.folder / "fail").write_text("[Reply 1 of 4 by")
         run = self.new_run(max_turns=2)
         run.run()
+        self.assertIn("Every argument thread failed", run.error)
         # Both openings worked. The first reply that quotes them did not.
         self.assertEqual([u.step for u in run.usages].count("Argument 001"), 2)
 
@@ -791,24 +929,23 @@ class RunTest(FakeCliTest):
     # --- Approving arguments ---
 
     def test_user_can_edit_the_new_arguments(self):
-        self.plan(["A", "B"], ["C"], ["D"])
+        self.plan(["A", "B"], ["C"])
         run = self.new_run(max_turns=2, auto_approve=False)
         run.run()
         self.assertEqual((run.status, run.awaiting_approval), ("waiting for approval", True))
         self.assertFalse(self.prompts("debating ONE argument"))
         run = Run.load(run.folder)
-        run.approve([{"id": "001", "argument": "A edited", "context": "", "evidence": "my notes"},
+        run.approve([{"id": "001", "argument": "A edited", "claim_details": "only in Ontario",
+                      "context": "", "evidence": "my notes"},
                      {"id": None, "argument": "mine", "context": None},
                      {"id": None, "argument": " "}])
-        run.run()  # it asks once more, after the other master's first reply
-        self.assertEqual((len(run.master_replies), run.awaiting_approval), (2, True))
-        run.approve([{"id": "003", "argument": "C", "context": ""}])
-        run.run()
+        run.run()  # it asks only once
         self.assertTrue(run.finished)
         self.assertEqual([(c["id"], c["argument"], c["source"], c["reply"]) for c in run.arguments],
-                         [("001", "A edited", "argument", 1), ("002", "mine", "user", 1),
-                          ("003", "C", "argument", 2), ("004", "D", "argument", 3)])
-        self.assertEqual([c["evidence"] for c in run.arguments], ["my notes", "", "", ""])
+                         [("001", "A edited", "argument", 2), ("002", "mine", "user", 2),
+                          ("003", "C", "argument", 3)])
+        self.assertEqual([c["evidence"] for c in run.arguments], ["my notes", "", ""])
+        self.assertEqual([c["claim_details"] for c in run.arguments], ["only in Ontario", "", ""])
         self.assertIn("REMOVED BY THE USER (do not open these):\n- B",
                       run.moderator_replies[1].call.prompt)
 
@@ -821,8 +958,6 @@ class RunTest(FakeCliTest):
         board["arguments"].append({"argument": "typed by hand", "context": "x"})
         path.write_text(json.dumps(board))
         run = Run.load(run.folder)
-        run.approve()
-        run.run()
         run.approve()
         run.run()
         self.assertEqual(self.statuses(run), ["strong_argument", "strong_argument"])
@@ -845,7 +980,7 @@ class RunTest(FakeCliTest):
         self.assertEqual(Run.load(run.folder).final_replies[0].summary, summary)
 
     def test_a_reply_with_the_wrong_format_is_an_error(self):
-        schema = orchestrator.LAST_THREAD_SCHEMA
+        schema = orchestrator.THREAD_SCHEMA
         reply = {"summary": "s", "full_response": "f", "status": "supported",
                  "suggested_argument": "none", "suggested_evidence": "none"}
         with self.assertRaises(DebateError):
@@ -898,12 +1033,9 @@ class RunTest(FakeCliTest):
         app.run()
         self.assertFalse(app.exception)
 
-    def master_file(self):
-        return next(self.folder.glob("debates/*/master.md")).read_text().split("## Reply 1")[1]
-
     def test_app_shows_the_argument_board(self):
-        self.plan([{"argument": "It costs $5 to $10", "raised_by": "Codex", "evidence_from": ["A1"]},
-                   "B is FALSE"])
+        self.plan([{"argument": "It costs $5 to $10", "raised_by": "Codex", "evidence_from": ["A1"],
+                    "context": "MOVES", "claim_details": "Costs $5 per tree"}, "B is FALSE"])
         app = self.start_app()
         self.wait_for(app, "finished")
         self.assertEqual([t.label for t in app.tabs],
@@ -916,23 +1048,42 @@ class RunTest(FakeCliTest):
         self.assertNotIn("Who writes the final answer", [r.label for r in app.radio])
         notes = [m.value for m in app.tabs[0].markdown if m.value.startswith("**Argument board:**")]
         self.assertEqual(len(notes), 4)  # one after each reply
-        self.assertIn("2 argument(s) sent. Results: 1 strong argument, 1 weak argument.", notes[0])
+        self.assertIn("2 argument(s) sent. Results: 1 strong argument, 1 weak argument.", notes[1])
         labels = [e.label for e in app.tabs[1].expander]
         self.assertEqual([e.label for e in app.tabs[0].expander if "badge" in e.label], labels)
         self.assertEqual(labels, [r":green-badge[strong argument] **001** It costs \$5 to \$10",
                                   ":red-badge[weak argument] **002** B is FALSE"])
         self.assertEqual(set(app.tabs[1].dataframe[0].value["Why not"]), {orchestrator.NOT_CHOSEN})
-        self.assertIn("**Verdict after each reply:** Claude strong → Codex strong → Claude strong → "
+        self.assertIn("**Verdict after each reply:** Claude strong → Codex weak → Claude strong → "
                       "Codex strong", [m.value for m in app.tabs[1].markdown])
+        self.assertIn(r"Costs \$5 per tree", [m.value for m in app.tabs[1].markdown])
+        self.assertNotIn("https://example.com/claude/0", "".join(m.value for m in app.tabs[1].markdown))
+        app.tabs[1].expander[0].toggle[0].set_value(True).run()
         self.assertEqual(["https://example.com/claude/0" in "".join(m.value for m in e.markdown)
                           for e in app.tabs[1].expander], [True, False])
-        app.tabs[1].toggle[0].set_value(True).run()
+        app.tabs[1].expander[0].toggle[1].set_value(True).run()
         self.assertFalse(app.exception)
         shown = "\n".join(m.value for m in app.tabs[1].markdown)
         self.assertIn("#### Reply 4 of 4", shown)
         self.assertNotIn("<details>", shown)
         self.button(app, "Save").click().run()
         self.assertIn("# Argument board", next(self.folder.glob("*.md")).read_text())
+
+    def test_app_leads_with_dispute_and_collapses_long_details(self):
+        self.plan([{"argument": "SPLIT", "claim_details": "Older claim " * 24, "context": "Background"}])
+        app = self.start_app()
+        self.wait_for(app, "finished")
+        for tab in app.tabs[:2]:
+            shown = "\n".join(m.value for m in tab.markdown)
+            self.assertLess(shown.index("Different prices for 001"), shown.index("**Claude — Strong**"))
+            self.assertIn(r"| Drone | \$5 |", shown)
+            self.assertIn("**Codex — Moderate**", shown)
+            for hidden in ("Verdict after each reply", "Older claim", "Background"):
+                self.assertNotIn(hidden, shown)
+        app.tabs[1].toggle[0].set_value(True).run()
+        shown = "\n".join(m.value for m in app.tabs[1].markdown)
+        self.assertIn("Older claim", shown)
+        self.assertIn("Background", shown)
 
     def test_app_shows_every_call_in_progress(self):
         self.plan(["A"])
@@ -954,9 +1105,6 @@ class RunTest(FakeCliTest):
         self.wait_for(app, "waiting for approval")
         self.assertEqual(list(app.data_editor[0].value["argument"]), ["A"])
         self.assertIn("evidence", app.data_editor[0].value)
-        self.button(app, "Approve").click().run()
-        wait_until(lambda: "Codex" in self.master_file())
-        self.wait_for(app, "waiting for approval")
         self.button(app, "Approve").click().run()
         self.wait_for(app, "finished")
         self.assertEqual(len(app.tabs[2].chat_message), 2)

@@ -1,0 +1,9 @@
+# Claude: moderate_argument
+
+**Argument:** Brush spraying's annual demand should be measured at drone-priced spend, because a drone operator would be paid $375-655 per hectare on Hydro One's treated area.
+
+The arithmetic is right, but the argument assumes every treated hectare could be sprayed by drone at $375-655/ha, and neither the price nor the addressable share is sourced. It is moderate: the market-size basis is defensible, but the spend range is only as good as those two unverified inputs. A Hydro One filing or provincial pesticide rules showing the aerial-eligible share would settle it.
+
+## Full response
+
+**Verdict: moderate.** The spend arithmetic checks out, but the conclusion depends on two unsourced inputs.\n\n**Checked:** 15,000 ha × $375–655 = $5.6–9.8M. 20,700 ha × $375–655 = $7.8–13.6M. $39.7M ÷ $1,916 = 20,720 ha. $28.7M ÷ $1,916 = 15,000 ha.\n\n**Scale errors:** On the stated linear scale, $7.8M scores about 2.2 (not 2.5) and $13.6M scores about 3.3 (not 3.9).\n\n**Best case against:** (1) The $375–655/ha drone rate is undated and unsourced. (2) The argument assumes all treated hectares are drone-addressable and that drones fully replace crews. I did not verify Ontario pesticide rules on aerial application, so the eligible share is unknown. (3) The $1,916/ha may include non-spray costs, which would overstate the gap. (4) The figures cover Hydro One only, so they cannot score a Canada-wide 'how often' value.\n\n**Best case for:** Valuing demand at vendor revenue is a reasonable reading of 'drone-priced spend', and the 2028 request implies a recurring program of roughly this size. The argument also makes no Canada claim, so the scope limit is disclosed.\n\n**Which is stronger:** The case against, because the addressable share is the main driver and is unknown. The argument would be strong with a sourced drone rate and an eligible-hectare share from Hydro One's filing or provincial rules.

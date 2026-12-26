@@ -1,29 +1,40 @@
 """Streamlit app for debate.py and orchestrator.py. Run with: .venv/bin/streamlit run app.py"""
 import re
 import shlex
+from dataclasses import replace
 from datetime import datetime
 
 import streamlit as st
 
 from costs import NOTE, cost_table, cost_title
 from debate import (AGREED_NOTE, AIS, RATINGS, Debate, DebateError, Settings, agreed, ai_of,
-                    effort_for, format_time, models_for, name_speakers, time_prompt)
-from orchestrator import Run, RunSettings, verdict_path
+                    effort_for, format_time, lightest_model, models_for, name_speakers, time_prompt)
+from orchestrator import Run, RunSettings, dispute_markdown, verdict_path
 
 AVATARS = ["🟠", "🔵"]  # for the first and the second AI
 RATING_COLORS = dict(zip(RATINGS, ["gray", "orange", "green"]))
 STATUS_COLORS = {"strong_argument": "green", "moderate_argument": "orange", "weak_argument": "red",
                  "disputed": "violet", "running": "blue"}
-BOARD_HELP = ("After both first replies, and after each later one, a moderator prepares the arguments they "
-              "depend on, and separate threads "
-              "debate them. Each AI sees the results from its second reply on. It takes many more calls "
+BOARD_HELP = ("After both first replies, and after each later one, a moderator prepares the arguments "
+              "they depend on, and separate threads debate them. Each AI sees the results from its second reply on. It takes many more calls "
               "and much longer.")
+
+# What each profile fills in. You can still change every setting after picking one.
+DEFAULT, LOW_EFFORT = "Default", "Low effort"
+PROFILES = {
+    DEFAULT: {"first_minutes": RunSettings.first_minutes, "later_minutes": RunSettings.later_minutes,
+              "arguments_per_master": RunSettings.arguments_per_master},
+    LOW_EFFORT: {"first_minutes": 2, "later_minutes": 2, "arguments_per_master": 2}}
+PROFILE_CAPTIONS = [f"{p['first_minutes']} min for first replies, {p['later_minutes']} min for the rest, "
+                    f"{p['arguments_per_master']} arguments per reply, {models} models"
+                    for p, models in zip(PROFILES.values(), ("best", "lightest"))]
 
 
 @st.cache_resource
 def shared():
-    """Holds the current debate outside the browser session, so a page refresh does not lose it."""
-    return {"debate": None}
+    """Holds the current debate outside the browser session, so a page refresh does not lose it. profile is
+    the one it was started with."""
+    return {"debate": None, "profile": DEFAULT}
 
 
 @st.cache_data(ttl=600)
@@ -45,8 +56,9 @@ def avatar(settings, speaker):
     return AVATARS[settings.speakers.index(speaker)]
 
 
-def ai_picker(number, initial, disabled):
-    """Choose one of the two AIs and its model."""
+def ai_picker(number, initial, profile, keep_model, disabled):
+    """Choose one of the two AIs and its model. keep_model: start with the model in initial, instead of the
+    one that the profile picks."""
     speaker = initial.speakers[number - 1]
     ai = st.selectbox(f"AI {number}", AIS, AIS.index(ai_of(speaker)), disabled=disabled,
                       help="Both can be the same. Cursor runs Grok, unless you pick another model.")
@@ -55,7 +67,9 @@ def ai_picker(number, initial, disabled):
     except DebateError as e:
         st.error(str(e))
         options = []
-    selected = initial.models.get(speaker) if ai == ai_of(speaker) else None
+    selected = initial.models.get(speaker) if keep_model and ai == ai_of(speaker) else None
+    if not selected and profile == LOW_EFFORT:
+        selected = lightest_model(ai, options)
     if selected and selected not in options:
         options = options + [selected]  # typed in by hand earlier
     model = st.selectbox(f"AI {number} model", options, options.index(selected) if selected else 0,
@@ -108,23 +122,33 @@ def argument_board_inputs(initial, speakers, disabled):
     with st.expander("Limits"):
         values |= {
             "thread_turns": number("Thread turns for each AI (maximum)", "thread_turns", 1, 10,
-                                   help="A thread ends earlier, from reply 4 on, when both AIs "
-                                        "give the same verdict."),
+                                   help="A thread ends right away if the first verdicts of both "
+                                        "AIs are the same. Otherwise it ends from reply 4 on, "
+                                        "as soon as their latest verdicts match."),
             "parallel_threads": number("Threads at the same time", "parallel_threads", 1, 10),
-            "arguments_per_master": number("Arguments an AI may list per reply", "arguments_per_master",
-                                           1, 20),
-            "new_arguments_per_reply": number("Arguments sent to the board per reply",
-                                              "new_arguments_per_reply", 1, 50),
+            "arguments_per_master": number("Arguments per reply (maximum)", "arguments_per_master", 1, 20,
+                                           help="How many arguments an AI may list in a reply. "
+                                                "Disagreements and missing arguments come on top. "
+                                                "All of them are debated before the next reply, until "
+                                                "a total limit is reached."),
             "max_arguments": number("Total arguments", "max_arguments", 1, 100),
             "thread_words": number("Words per thread reply", "thread_words", 50, 2000),
-            "max_calls": number("Total CLI calls", "max_calls", 3, 1000)}
+            "max_calls": number("Total CLI calls", "max_calls", 3, 1000,
+                                help="The moderator can use one spare call per round to summarize "
+                                     "all disputed arguments, with a one-minute target.")}
     return values
 
 
 def ask_settings(initial, disabled):
-    """Draw the inputs, filled in from initial. Returns None if Start was not pressed."""
+    """Draw the inputs, filled in from initial. Returns the settings, or None if Start was not pressed,
+    and the profile."""
     with st.sidebar:
         st.header("Settings")
+        started_with = shared().get("profile", DEFAULT)
+        profile = st.radio("Profile", list(PROFILES), list(PROFILES).index(started_with),
+                           captions=PROFILE_CAPTIONS, disabled=disabled,
+                           help="Fills in the settings below. You can still change them.")
+        switched = profile != started_with  # if not, keep the settings of the debate on screen
         board = st.toggle("Argument board", is_argument_board(initial), help=BOARD_HELP,
                           disabled=disabled)
         kind = RunSettings if board else Settings
@@ -132,9 +156,14 @@ def ask_settings(initial, disabled):
             initial = kind(initial.question, instructions=initial.instructions,
                            models=initial.models, first_minutes=initial.first_minutes,
                            later_minutes=initial.later_minutes, speakers=initial.speakers)
+            if board:
+                initial.arguments_per_master = PROFILES[profile]["arguments_per_master"]
+        if switched:
+            initial = replace(initial, **{name: value for name, value in PROFILES[profile].items()
+                                          if hasattr(initial, name)})
 
-        ai_1, model_1 = ai_picker(1, initial, disabled)
-        ai_2, model_2 = ai_picker(2, initial, disabled)
+        ai_1, model_1 = ai_picker(1, initial, profile, not switched, disabled)
+        ai_2, model_2 = ai_picker(2, initial, profile, not switched, disabled)
         speakers = name_speakers(ai_1, ai_2)
 
         st.subheader("Turns")
@@ -148,7 +177,7 @@ def ask_settings(initial, disabled):
         first_minutes = st.number_input("First reply of each AI (minutes)", 1, 60,
                                         initial.first_minutes, help=time_help, disabled=disabled)
         later_minutes = st.number_input("Each later reply (minutes)" if kind is Settings else
-                                        "Every other call (minutes)", 1, 60,
+                                        "Later replies and argument preparation (minutes)", 1, 60,
                                         initial.later_minutes, help=time_help, disabled=disabled)
         st.caption(f"Effort: **{effort_for(first_minutes)}** first, "
                    f"then **{effort_for(later_minutes)}**")
@@ -172,8 +201,8 @@ def ask_settings(initial, disabled):
                    "minutes at your time targets.")
     if pressed and not settings.question:
         st.warning("Enter a question first.")
-        return None
-    return settings if pressed else None
+        return None, profile
+    return settings if pressed else None, profile
 
 
 @st.fragment(run_every=1)
@@ -314,16 +343,18 @@ def show_approval(run):
     """Let the user change the new arguments before they are debated."""
     st.info("**Review the arguments before the threads start.** Double-click a cell to edit it. To "
             "delete an argument, click the box to the left of it and press Delete. To add one, click + "
-            "above the table and fill in the new row. Debaters see only the argument, its context, its "
-            "evidence and the question.")
+            "above the table and fill in the new row. Debaters see only the argument, its claim "
+            "details, context and evidence, and the question.")
     with st.form("approval"):
         rows = st.data_editor(
-            [{name: argument.get(name, "") for name in ("id", "argument", "context", "evidence")}
-             for argument in run.open_arguments() + run.waiting_arguments()]
-            or [{"id": None, "argument": "", "context": "", "evidence": ""}],
+            [{name: argument.get(name, "") for name in ("id", "argument", "claim_details",
+                                                         "context", "evidence")}
+             for argument in run.open_arguments()]
+            or [{"id": None, "argument": "", "claim_details": "", "context": "", "evidence": ""}],
             num_rows="dynamic", hide_index=True, width="stretch", row_height=90,
             column_config={"id": st.column_config.TextColumn("Number", disabled=True, width="small"),
                            "argument": st.column_config.TextColumn("Argument", width="large"),
+                           "claim_details": st.column_config.TextColumn("Claim details", width="large"),
                            "context": st.column_config.TextColumn("Context", width="large"),
                            "evidence": st.column_config.TextColumn("Reasoning and evidence",
                                                                    width="large")})
@@ -338,28 +369,35 @@ def show_argument(run, argument, place):
     color = STATUS_COLORS.get(argument["status"], "gray")
     label = f":{color}-badge[{argument['status'].replace('_', ' ')}] **{argument['id']}** "
     with st.expander(label + escape_markdown(argument["argument"])):
+        key = f"{run.name}-{place}-{argument['id']}"
+        claim = argument.get("claim_details", "")
+        long_claim = len(claim.split()) > 40  # older debates can have several paragraphs
+        if claim and not long_claim:
+            show_markdown(claim)
+        if summary := dispute_markdown(argument):
+            show_markdown(summary)
+        for speaker, status, summary in run.verdicts(argument):
+            rating = status.removesuffix("_argument").capitalize()
+            show_markdown(f"{avatar(run.settings, speaker)} **{speaker} — {rating}**  \n{summary}")
+        if path := verdict_path(argument):
+            show_markdown(f"**Verdict after each reply:** {path}")
+        if argument["note"]:
+            show_markdown(f"**Note:** {argument['note']}")
         details = [f"After reply {argument['reply']}", f"raised by {argument['raised_by']}",
                    argument["source"]]
         if argument["reopens"]:
             details.append(f"reopens {argument['reopens']}")
         st.caption(" · ".join(details))
-        if argument["context"]:
-            show_markdown(f"**Context:** {argument['context']}")
-        if argument.get("evidence"):  # missing if the run started before this was added
-            show_markdown(f"**Reasoning, evidence and notes given to the thread:**\n\n"
-                          f"{argument['evidence']}")
-        if argument["new_evidence"]:
-            show_markdown(f"**New evidence:** {argument['new_evidence']}")
-        for speaker, status, summary in run.verdicts(argument):
-            show_markdown(f"{avatar(run.settings, speaker)} **{speaker}: "
-                          f"{status.replace('_', ' ')}.** {summary}")
-        if verdict_path(argument):
-            show_markdown(f"**Verdict after each reply:** {verdict_path(argument)}")
-        if argument["note"]:
-            show_markdown(f"**Note:** {argument['note']}")
+        background = [("Claim details", claim if long_claim else ""), ("Context", argument["context"]),
+                      ("Evidence", argument.get("evidence")), ("New evidence", argument["new_evidence"])]
+        if any(text for _, text in background) and st.toggle(
+                "Show details and evidence", key=f"{key}-evidence"):
+            with st.container(border=True):
+                for title, text in background:
+                    if text:
+                        show_markdown(f"**{title}**\n\n{text}")
         thread = run.folder / argument["folder"] / "debate.md"
-        if thread.exists() and st.toggle(
-                "Show the full thread", key=f"{run.name}-{place}-{argument['id']}"):
+        if thread.exists() and st.toggle("Show the full thread", key=key):
             with st.container(border=True):
                 show_thread(thread.read_text(encoding="utf-8"))
 
@@ -397,7 +435,8 @@ def show_run(run):
             show_argument(run, argument, "board")
         if not run.arguments:
             st.caption("Arguments appear here once the moderator has chosen them.")
-        for reply in list(run.moderator_replies):
+        calls = run.moderator_replies + getattr(run, "dispute_replies", [])
+        for reply in sorted(calls, key=lambda r: r.call.started_at):
             with st.container(horizontal=True, vertical_alignment="center"):
                 st.markdown(f"**{reply.title}**", width="content")
                 show_call(reply)
@@ -428,8 +467,8 @@ st.title("Debate Club")
 
 current = shared()["debate"]
 # Fill the inputs from the current debate, so starting or refreshing does not clear them.
-new_settings = ask_settings(current.settings if current else Settings(question=""),
-                            disabled=current is not None and current.running)
+new_settings, new_profile = ask_settings(current.settings if current else Settings(question=""),
+                                         disabled=current is not None and current.running)
 if new_settings:
     try:
         job = Run if is_argument_board(new_settings) else Debate
@@ -437,6 +476,7 @@ if new_settings:
     except DebateError as e:  # the limits do not fit together
         st.warning(str(e))
         st.stop()
+    shared()["profile"] = new_profile
     current.start()
     st.rerun()  # redraw with the inputs disabled
 if current and is_argument_board(current.settings):

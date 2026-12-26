@@ -31,6 +31,8 @@ DEBATES_DIR = Path(__file__).resolve().parent / "debates"
 AIS = ["Claude", "Codex", "Cursor"]  # Cursor's CLI is the grok command, and Grok is its default
 # Aliases for the latest of each. "fable" also works, but needs paid usage credits.
 CLAUDE_MODELS = ["opus", "sonnet", "haiku"]
+# Part of the name of each AI's lightest models. Cursor offers models of many makers, so it has none.
+LIGHT_MODELS = {"Claude": "haiku", "Codex": "luna"}
 
 DEFAULT_INSTRUCTIONS = (
     "Keep your response concise, brief and structured. Use the structure that suits your own "
@@ -90,8 +92,7 @@ CHALLENGE_PROMPT = ("Make the strongest honest case that {other}'s conclusion is
                     "whether that case succeeds.")
 AGREED_NOTE = ("The debate ended here, because neither AI listed a significant disagreement in its "
                "latest reply.")
-SAME_VERDICT_NOTE = ("The thread ended here, because both AIs gave the same verdict after answering each "
-                     "other.")
+SAME_VERDICT_NOTE = "The thread ended here, because both AIs gave the same verdict."
 
 # The final summary must also rate whether debating was worth it.
 RATINGS = ["position not changed", "position changed modestly", "position changed significantly"]
@@ -276,8 +277,11 @@ def agreed(replies):
 
 def same_verdict(replies):
     """The same for a thread about one argument, where every reply has a verdict instead of a list of
-    disagreements. Reply 4 is the first that can end it: only then have both AIs answered the other."""
-    return len(replies) >= 4 and replies[-1].data["status"] == replies[-2].data["status"]
+    disagreements. Here the opening replies do count: two AIs that reach the same verdict separately have
+    nothing to debate. If they differ, reply 4 is the next that can end it: only then have both AIs
+    answered the other."""
+    return (len(replies) >= 2 and len(replies) != 3
+            and replies[-1].data["status"] == replies[-2].data["status"])
 
 
 def is_opening(replies):
@@ -507,7 +511,7 @@ def build_prompt(settings, replies):
         "- summary: what the human reads, usually INSTEAD of the full response. It must stand on "
         "its own: include every key claim, number, disagreement and recommendation, with links "
         "for important sources. Use tables wherever you compare things.\n"
-        f"- full_response: your complete reply with all reasoning, evidence and sources. {other} "
+        f"- full_response: your complete reply, with its reasons, evidence and sources. {other} "
         "does not see the summary, so do not refer to it or leave anything out.\n"
         + (VERDICT_PROMPT if is_opening(replies) or over else LATER_VERDICT_PROMPT).format(other=other)
         + ("" if is_opening(replies) or over else
@@ -560,6 +564,12 @@ def cursor_models():
 def models_for(ai):
     """The models to offer for one of AIS, best first."""
     return {"Claude": lambda: CLAUDE_MODELS, "Codex": codex_models, "Cursor": cursor_models}[ai]()
+
+
+def lightest_model(ai, models):
+    """The newest light one of models, which are sorted best first, or the first one if there is none."""
+    light = LIGHT_MODELS.get(ai)
+    return next((model for model in models if light and light in model), models[0] if models else None)
 
 
 def codex_models():

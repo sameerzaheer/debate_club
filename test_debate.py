@@ -17,8 +17,8 @@ import costs
 import debate
 from costs import Usage, cost_table, cost_title, format_cost
 from debate import (FINAL_SCHEMA, REPLY_SCHEMA, Debate, DebateError, PauseRun, Settings, build_prompt,
-                    check_logins, cursor_models, effort_for, find_json, name_speakers, parse_reply,
-                    read_usage)
+                    check_logins, cursor_models, effort_for, find_json, lightest_model, name_speakers,
+                    parse_reply, read_usage)
 
 # Prints a reply the way each real CLI does, with its token counts. Shared by both fakes.
 PRINT_REPLY = '''
@@ -69,6 +69,8 @@ if sys.argv[1:] == ["models"]:
     sys.exit(print("Default model: grok-9\\n\\nAvailable models:\\n  - default\\n  - other\\n  * grok-9 (default)"))
 if sys.argv[1:] == ["debug", "models"]:
     sys.exit(print(json.dumps({"models": [{"slug": "good", "visibility": "list"},
+                                          {"slug": "new-luna", "visibility": "list"},
+                                          {"slug": "old-luna", "visibility": "list"},
                                           {"slug": "secret", "visibility": "hide"}]})))
 prompt = sys.stdin.read()
 ''' + MEET + '''
@@ -222,9 +224,9 @@ class DebateTest(FakeCliTest):
         self.assertEqual(len(d.replies), 5)
         self.assertNotIn(debate.AGREED_NOTE, d.path.read_text())
 
-    def test_a_thread_is_over_once_both_have_answered_and_the_verdicts_match(self):
-        for verdicts, over in (("", False), ("ww", False), ("www", False), ("wwww", True), ("wsmm", True),
-                               ("wwws", False), ("wwwss", True), ("wsws", False)):
+    def test_a_thread_is_over_when_the_first_or_later_verdicts_match(self):
+        for verdicts, over in (("", False), ("w", False), ("ww", True), ("ws", False), ("wss", False),
+                               ("wsss", True), ("wsmm", True), ("wsws", False), ("wswss", True)):
             replies = [mock.Mock(data={"status": verdict}) for verdict in verdicts]
             self.assertEqual(debate.same_verdict(replies), over, verdicts)
 
@@ -396,7 +398,7 @@ class DebateTest(FakeCliTest):
         self.assertEqual(app.selectbox[1].options, ["grok-9", "other"])
         app.selectbox[2].set_value("Cursor").run()
         app.selectbox[3].set_value("other")
-        self.assertEqual(app.radio[0].options, ["Cursor 1", "Cursor 2"])
+        self.assertEqual(app.radio[1].options, ["Cursor 1", "Cursor 2"])
         app.number_input[0].set_value(1)
         app.text_area[0].set_value("Q?")
         app.button[0].click().run()
@@ -421,11 +423,54 @@ class DebateTest(FakeCliTest):
             self.assertIn(f"\n- {speaker} · ", app.info[0].value)
         next(b for b in app.button if b.label == "Stop").click().run()
 
+    def test_lightest_model(self):
+        self.assertEqual(lightest_model("Claude", debate.CLAUDE_MODELS), "haiku")
+        self.assertEqual(lightest_model("Codex", ["best", "gpt-6-luna", "gpt-5.6-luna"]), "gpt-6-luna")
+        self.assertEqual(lightest_model("Codex", ["best", "other"]), "best")
+        self.assertEqual(lightest_model("Cursor", ["grok-9", "luna"]), "grok-9")
+        self.assertIsNone(lightest_model("Codex", []))  # its list could not be read
+
+    def shown(self, app):
+        """The profile, the models, and the settings that a profile fills in."""
+        self.assertFalse(app.exception)
+        return (app.radio[0].value, [app.selectbox[1].value, app.selectbox[3].value],
+                [n.value for n in app.number_input if "(minutes)" in n.label or "Arguments per" in n.label])
+
+    def test_app_profiles(self):
+        app = AppTest.from_file("app.py", default_timeout=15).run()
+        self.assertEqual(self.shown(app), ("Default", ["opus", "good"], [10, 3]))
+        app.text_area[0].set_value("Tabs or spaces?")
+        app.number_input[0].set_value(1)  # turns, which no profile changes
+        app.radio[0].set_value("Low effort").run()
+        self.assertEqual(self.shown(app), ("Low effort", ["haiku", "new-luna"], [2, 2]))
+        app.toggle[0].set_value(True).run()  # the argument board
+        self.assertEqual(self.shown(app), ("Low effort", ["haiku", "new-luna"], [2, 2, 2]))
+        app.radio[0].set_value("Default").run()
+        self.assertEqual(self.shown(app), ("Default", ["opus", "good"], [5, 10, 3]))
+        app.radio[0].set_value("Low effort").run()
+        app.toggle[0].set_value(False).run()
+        app.selectbox[0].set_value("Codex").run()
+        self.assertEqual(self.shown(app)[1], ["new-luna", "new-luna"])
+        app.selectbox[0].set_value("Claude").run()
+        self.assertEqual((app.text_area[0].value, app.number_input[0].value), ("Tabs or spaces?", 1))
+
+        next(n for n in app.number_input if n.label.startswith("Each later")).set_value(4)  # your own change
+        app.selectbox[1].set_value("sonnet")
+        app.button[0].click().run()
+        wait_until(lambda: "Final summary" in "".join(
+            f.read_text() for f in self.folder.glob("debates/*.md")))
+        time.sleep(0.2)
+        for page in (app, AppTest.from_file("app.py", default_timeout=15)):  # also after a refresh
+            page.run()
+            self.assertEqual(self.shown(page), ("Low effort", ["sonnet", "new-luna"], [2, 4]))
+        page.radio[0].set_value("Default").run()  # for the next debate
+        self.assertEqual(self.shown(page), ("Default", ["opus", "good"], [10, 3]))
+
     def test_app_shows_the_debate(self):
         app = AppTest.from_file("app.py", default_timeout=15).run()
         self.assertFalse(app.exception)
         self.assertEqual(app.number_input[0].value, 5)
-        self.assertEqual(app.radio[0].value, "Claude")
+        self.assertEqual(app.radio[1].value, "Claude")
         self.assertEqual([s.value for s in app.selectbox], ["Claude", "opus", "Codex", "good"])
 
         app.button[0].click().run()

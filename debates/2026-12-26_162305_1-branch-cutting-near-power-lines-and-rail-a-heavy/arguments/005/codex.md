@@ -1,0 +1,13 @@
+# Codex: moderate_argument
+
+**Argument:** Brush spraying is a weaker opportunity in Ontario than climber trimming, because Hydro One does spraying in-house, while climber work is served by outside helicopter saw contractors.
+
+The argument is moderate: official sources support the buyer distinction—Hydro One has an in-house forestry team, while CN and Hydro-Québec use contractors—but do not establish that spraying is less open overall than climber work. BC Hydro’s plan excludes aerial spraying, not herbicide treatment generally; comparable Ontario drone-contracting evidence would help settle the ranking.
+
+## Full response
+
+The argument is **moderate**. **Against it:** the key inference is too broad. Hydro One’s own materials say it has an in-house forestry team and uses selective herbicides, but that does not show all spraying is done in-house or establish how readily it can adopt drone application. And BC Hydro’s 2022–2027 plan says it does not use aerial herbicide spraying; it still uses herbicides by handheld and other methods. That is evidence about one utility’s current method, not proof of weak demand across Ontario or Canada. The argument also lacks direct evidence comparing supplier competition for spraying versus helicopter saw work.
+
+**For it:** the cited structure is real. Hydro One reports a dedicated in-house forestry team ([2023 sustainability report](https://www.hydroone.com/Sustainability/Documents/CSR_2023/HydroOne_CSR_2023.pdf)). CN says its Canadian program retains qualified professional contractors ([CN vegetation program](https://www.cn.ca/vegetation)); Hydro-Québec says vegetation-management contracts are awarded by tender ([Hydro-Québec](https://pannes.hydroquebec.com/safety/transmission-lines/clearing-transmission-lines-rights-of-way.html)). BC Hydro explicitly excludes aerial spraying in its plan ([2022–2027 plan](https://www.bchydro.com/content/dam/BCHydro/customer-portal/documents/corporate/safety/powerline-ivmp-2022-2027-confirmed-nov.2-2022.pdf)). These facts support treating Hydro One as harder to sell to than contractor-dependent buyers.
+
+The limit is important: Canadian pesticide rules require product labels to permit drone use, and the official guidance describes additional aviation and pesticide requirements ([Health Canada](https://www.canada.ca/en/health-canada/services/consumer-product-safety/reports-publications/pesticides-pest-management/fact-sheets-other-resources/using-remotely-piloted-aircraft-systems.html)). These affect feasibility, but don’t establish relative market size or competition. The opportunity score comparison remains a judgment with incomplete evidence.
