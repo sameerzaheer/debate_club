@@ -46,6 +46,18 @@ It opens at http://localhost:8501, and only this computer can reach it.
 
 ## Settings
 
+Pick a **profile** at the top of the sidebar. It fills in the settings below it, and you can still change
+each one. Settings that are not in this table stay as they are.
+
+| | Default | Low effort |
+|---|---|---|
+| Time target for first replies | 10 minutes | 2 minutes |
+| Time target for everything else | 3 minutes | 2 minutes |
+| Arguments per reply, so how many threads follow each one (argument board only) | 5 | 2 |
+| Claude model | `opus` | `haiku` |
+| Codex model | First in its list | The newest `luna` in its list |
+| Cursor model | Its default | Its default |
+
 | Setting | Default | What it does |
 |---|---|---|
 | AI 1, AI 2 | Claude, Codex | Who debates. The same one twice is called, for example, Claude 1 and Claude 2. |
@@ -180,9 +192,9 @@ It is an estimate:
 ## Argument board
 
 ```
-Reply 1: AI 1 answers alone --> moderator --> threads --+
-                                                        +--> board
-Reply 2: AI 2 answers alone --> moderator --> threads --+      |
+Reply 1: AI 1 answers alone --+
+                              +--> moderator --> threads --> board
+Reply 2: AI 2 answers alone --+   (merges both)                |
                                                                v
       Final answers <-- ... <-- threads <-- moderator <-- Reply 3: AI 1 sees everything
 ```
@@ -196,8 +208,8 @@ Reply 2: AI 2 answers alone --> moderator --> threads --+      |
 
 Each master's first reply is written without seeing the other one's answer or the board. From reply 3 on,
 a master sees every earlier reply and the results of all threads so far, and has to challenge the other
-one's conclusion. Replies 1 and 2 are written at the same time. Then the arguments of reply 1 are debated,
-and after that the ones of reply 2. Under each reply you see
+one's conclusion. Replies 1 and 2 are written at the same time, and the moderator waits for both. The AIs
+answered separately, so they often need the same things checked, and those become one argument. Under each reply you see
 how many arguments were sent and what came back. Click an argument for the verdicts and the full
 thread. After the last reply, nothing is sent.
 
@@ -205,8 +217,15 @@ The **Final answer** tab shows the final answers of both AIs, one below the othe
 the other one's final answer, so it cannot simply repeat it. Each one also gives its own
 [debate rating](#was-the-debate-worth-it), and the two can differ.
 
-An argument is a position and the reasons for it. It can be a fact, but also a judgement, a trade-off
-or a prediction, such as "a utility would choose drones here, because they are faster and safer".
+Each headline states one claim in plain English, ideally in 15 words or fewer.
+**Claim details** gives the reason and any essential assumptions in up to 40 words.
+Threads judge the two together. Open **Show details and evidence** for context, calculations,
+sources and longer claims from older runs. **Show the full thread** opens the complete exchange.
+
+When verdicts differ at the end, the moderator summarizes the disagreement, what both sides accept
+and what would settle it. A small table can show how different assumptions affect the result.
+These summaries appear on the board and in Markdown exports. The masters still get each debater's
+own verdict and explanation. Saved debates without a summary keep their original wording.
 
 ### What the moderator may do
 
@@ -214,7 +233,7 @@ Judging an argument is the job of a thread, so the moderator has no way to rejec
 
 | It may | It may not |
 |---|---|
-| Merge arguments that make the same point | Leave one out because it looks weak, unproven or unimportant |
+| Merge arguments that make the same point or need the same investigation | Leave one out because it looks weak, unproven or unimportant |
 | Reword them in neutral words, and split one that makes several points | Drop a part of an argument it splits |
 | Say that a point is on the board already, and where | Do that without naming the argument |
 | Choose among the arguments that threads suggest, because no master made those | |
@@ -223,19 +242,19 @@ Code checks that every argument, disagreement, missing argument and valid reopen
 dealt with. Whatever the moderator left out is opened anyway, in the words of its author. Code cannot see
 whether the moderator dropped *part* of an argument when it split or reworded it.
 
-If a reply has more arguments than "Arguments sent to the board per reply", the rest get the status
-*waiting* and are debated in later rounds, at the latest before the final answers. Two things can leave an
-argument out: the total limits, and masters who [agree](#when-a-debate-ends) before its turn comes. It is
-then marked "not debated", with the reason. The table **Merged or not
-opened** shows what was merged into what.
+An AI may list up to "Arguments per reply" arguments. Disagreements and missing arguments come on top of
+those. Everything is debated before the next reply, so a master never has to answer without the results.
+Only the limits on total arguments and total CLI calls can leave an argument out. It is then marked "not
+debated", with the reason. The table **Merged or not opened** shows what was merged into what.
 
 ### What a thread receives
 
 | Part | Written by |
 |---|---|
-| Argument | The moderator, in neutral words |
+| Argument, one short sentence | The moderator, in neutral words |
+| Claim details, including the reason and key assumptions | The moderator, in neutral words |
 | Context: definitions, facts and your limits | The moderator |
-| Reasoning, evidence and notes: calculations, sources with links, what could not be found | Whoever raised the argument. Code copies it word for word, so no link or number gets lost. |
+| Evidence, including calculations, source links and gaps | Whoever raised the argument. Code copies it word for word, so no link or number gets lost. |
 | New evidence, only if the argument was reopened | The moderator. The earlier evidence is included as well. |
 | The question, for scope only | You |
 
@@ -243,23 +262,27 @@ A thread is still not told who raised the argument, or how the answer would chan
 that this cannot sway its verdict. It is told that nobody has checked the evidence yet.
 
 A thread works like the main debate: each debater gives its first verdict without seeing the other one's,
-at the same time, and from then on they challenge each other. With 1 thread turn for each AI, there are only the two
-separate verdicts.
+at the same time. If the two verdicts are the same, the thread is over. Otherwise they challenge each other
+from then on. With 1 thread turn for each AI, there are only the two separate verdicts.
 
 ### Verdicts in a thread
 
-Every reply in a thread ends with a verdict, not only the last ones, so you can see whether the debate
-changed anyone's mind. Open an argument to see the path, for example:
+Each debater gives a verdict and explains the deciding reason in up to 40 words. The board and
+Markdown export show the verdict history only when at least one debater changed their own verdict.
+The full thread always includes every verdict.
 
 > **Verdict after each reply:** Codex weak → Claude strong → Codex moderate → Claude moderate
 
-The first two were given separately, so if they match, that is not because one copied the other.
+The first two are given separately, so if they match, that is not because one copied the other. The thread
+then ends without further debate. This saves many calls, but nobody has challenged that verdict.
 
 A thread ends as soon as there is nothing left to debate:
 
 | After reply | Latest two verdicts | Result |
 |---|---|---|
-| 1 to 3 | Anything | It goes on, because the second debater has not answered the first one yet |
+| 2 | The same | It ends, and that verdict is the argument's status |
+| 2 | Different | It goes on, so that each debater can answer the other |
+| 3 | Anything | It goes on, because the second debater has not answered the first one yet |
 | 4 or later | The same | It ends, and that verdict is the argument's status |
 | 4 or later | Different | It goes on, until they match or the maximum is reached. Then it is *disputed*. |
 
@@ -274,8 +297,7 @@ reply says why.
 | moderate argument | It holds partly, or only under a condition. The summaries say which. |
 | weak argument | A key fact is wrong, the conclusion does not follow, or an objection outweighs it |
 | disputed | The two debaters gave different verdicts |
-| not debated | Its thread failed, a limit was reached, or the masters agreed before its turn came. The note says which. |
-| waiting | Over the limit per reply, so its thread comes in a later round |
+| not debated | Its thread failed, or a total limit was reached. The note says which. |
 | superseded | Reopened later as a new argument, because there was new evidence |
 
 ### Reply formats
@@ -297,21 +319,20 @@ The *content* can still differ between two runs of the same question.
 | Setting | Default | What it does |
 |---|---:|---|
 | Turns for each AI (maximum) | 5 | 5 each means up to 10 replies, plus a final answer from each AI |
-| Automatically approve arguments | On | Turn it off to edit, remove or add arguments before they are debated, after each AI's first reply |
+| Automatically approve arguments | On | Turn it off to edit, remove or add arguments once before they are debated, after both first replies |
 | Moderator | AI 1 | Who chooses the arguments |
 | Thread turns for each AI (maximum) | 4 | 4 each means up to 8 replies per argument. A thread [ends earlier](#verdicts-in-a-thread) when the verdicts match. |
 | Threads at the same time | 3 | More is faster, but uses up your limits faster too. Each thread starts with 2 calls at once. |
-| Arguments an AI may list per reply | 5 | |
-| Arguments sent to the board per reply | 5 | More than this wait for a later round |
-| Total arguments | 20 | |
+| Arguments per reply (maximum) | 5 | How many an AI may list. Disagreements and missing arguments come on top. All of them are debated before the next reply. |
+| Total arguments | 20 | Once this many have been debated, later ones are marked "not debated" |
 | Words per thread reply | 250 | |
 | Total CLI calls | 181 | Calls for the rest of the run are set aside before any thread starts |
 | First reply of each AI (minutes) | 10 | Time target |
-| Every other call (minutes) | 3 | Time target |
+| Later replies and argument preparation (minutes) | 3 | Time target |
 
-With these defaults a run makes at most 181 calls: 21 for the masters, the moderator and the final answers,
-and up to 8 for each of up to 20 arguments. If you raise the thread turns or the total arguments, raise the total
-CLI calls too. Otherwise the calls run out first, and later arguments are not debated.
+The default limit is 181 calls. The masters, argument preparation and final answers use up to 20,
+and each of 20 arguments can use up to 8. The moderator can use one spare call per round to summarize
+all its disputes, with a one-minute target. If the budget is tight, the debate takes priority.
 
 ### What it saves
 
@@ -393,3 +414,4 @@ In both commands, `--ai1` and `--ai2` choose the AIs, with a model after the col
 | `costs.py` | What the calls would have cost with API keys: prices and the cost table |
 | `test_debate.py`, `test_orchestrator.py` | Tests with fake CLIs, so they don't use your limits. Run `.venv/bin/python -m unittest`. |
 | `.streamlit/config.toml` | Keeps the app reachable from this computer only |
+# debate_club
