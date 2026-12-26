@@ -86,9 +86,12 @@ recommendation, the ranking, or a condition it depends on. A slightly different 
 
 | What happens | Result |
 |---|---|
-| Both list nothing, one after the other | The debate ends, and the final answer is written |
+| Both list nothing, one after the other | The main exchange ends |
 | Only one of them lists nothing | It goes on |
 | The maximum number of turns is reached | It ends, even if they still disagree |
+
+With **Subagents** enabled, the moderator checks for unresolved issues before the final answers,
+even when the two AIs agree. Without subagents, the final summary follows the exchange directly.
 
 The two opening replies do not count, because neither AI had seen the other one's answer yet. So the
 earliest a debate can end is after reply 4, also when both openings say the same. Two AIs can share a
@@ -212,7 +215,18 @@ a master sees every earlier reply and the results of all threads so far, and has
 one's conclusion. Replies 1 and 2 are written at the same time, and the moderator waits for both. The AIs
 answered separately, so they often need the same things checked, and those become one argument. Under each reply you see
 how many arguments were sent and what came back. Click an argument for the verdicts and the full
-thread. After the last reply, nothing is sent.
+thread.
+
+### Closing review
+
+After agreement or the turn limit, the moderator checks the latest positions, shared assumptions,
+subagent findings, outstanding questions and skipped suggestions. An issue gets a thread if it could
+change the answer and further investigation could clarify it. For example, a debate about the cost
+of permits might never establish whether the proposed job is eligible for a permit.
+
+This review runs once. Both masters receive its results before writing their independent final
+answers. The app reserves both final calls and flags checks it could not run. A stopped run keeps
+the completed review and resumes unfinished threads.
 
 The **Final answer** tab shows the final answers of both AIs, one below the other. Neither AI is shown
 the other one's final answer, so it cannot simply repeat it. Each one also gives its own
@@ -227,6 +241,25 @@ When verdicts differ at the end, the moderator summarizes the disagreement, what
 and what would settle it. A small table can show how different assumptions affect the result.
 These summaries appear in the Subagents tab and in Markdown exports. The masters still get each debater's
 own verdict and explanation. Saved debates without a summary keep their original wording.
+
+### Source checks
+
+Masters and subagents record the status of each decisive input separately from the argument verdict.
+
+| Input | Meaning |
+|---|---|
+| Verified | The model reports checking the exact fact against a primary source. The app requires a direct URL cited in the full reply and a description of the supporting passage. |
+| Unverified | The model could not confirm the reported fact or omitted the required citation details. |
+| Assumed | An estimate or scenario input. |
+| Calculated | A result derived from other inputs. The inputs keep their own status. |
+
+Open **Show details and evidence** to see a thread's checks. Later replies and both final writers
+receive the checks alongside the argument summaries. The app carries unresolved assumptions from
+the arguments the answer relies on into **Evidence limits**. It also corrects explicit labels such
+as “sourced $1,916/ha” in master answers when the recorded input has an unambiguous different
+status. This catches repeated wording, prices and percentages. It cannot reliably match paraphrases
+or resolve conflicting records. The app checks citation format and presence. The models are
+responsible for reading the source and judging whether it supports the statement.
 
 ### What the moderator may do
 
@@ -298,8 +331,9 @@ reply says why.
 | Status | Meaning |
 |---|---|
 | strong argument | Its facts are right, its conclusion follows, and it held up against the best objection |
-| moderate argument | It holds partly, or only under a condition. The summaries say which. |
+| moderate argument | Evidence supports a narrower claim or there is substantial evidence on both sides |
 | weak argument | A key fact is wrong, the conclusion does not follow, or an objection outweighs it |
+| unclear | There is too little evidence to judge the claim either way |
 | disputed | The two debaters gave different verdicts |
 | not debated | Its thread failed, or a total limit was reached. The note says which. |
 | superseded | Reopened later as a new argument, because there was new evidence |
@@ -334,7 +368,7 @@ The *content* can still differ between two runs of the same question.
 | First reply of each AI (minutes) | 10 | Time target |
 | Later replies and argument preparation (minutes) | 3 | Time target |
 
-The default limit is 181 calls. The masters, argument preparation and final answers use up to 20,
+The default limit is 181 calls. The masters, argument preparation, closing review and final answers use up to 21,
 and each of 20 arguments can use up to 8. The moderator can use one spare call per round to summarize
 all its disputes, with a one-minute target. If the budget is tight, the debate takes priority.
 
@@ -345,7 +379,7 @@ Each run is a folder in `debates/`:
 | Path | Contents |
 |---|---|
 | `final.md` | The final answers of both AIs, once both are done |
-| `master.md` | The masters' debate |
+| `master.md` | The master agent |
 | `arguments.json` | Subagent results and arguments that were merged or not opened |
 | `arguments/001/` | One argument: the full thread, and each debater's verdict |
 | `state.json` | Settings and progress, so the run can be continued |

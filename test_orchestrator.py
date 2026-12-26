@@ -58,7 +58,10 @@ if triggered("fail"):
     sys.exit(1)
 
 reply = {"summary": name + " summary", "full_response": name + " full"}
-if "Summarize each disputed argument" in prompt:
+if prompt.startswith("Conduct the closing review"):
+    path = folder + "/closing.json"
+    reply = {"checks": json.load(open(path)) if os.path.exists(path) else []}
+elif "Summarize each disputed argument" in prompt:
     reply = {number: {"agreement": "none", "disagreement": "Different prices for " + number,
                       "resolution": "Get comparable quotes.",
                       "comparison": "| Basis | Total |\\n|---|---|\\n| Drone | $5 |"}
@@ -78,6 +81,8 @@ elif "You are the moderator" in prompt:
 elif "debating ONE argument" in prompt:
     if "status" in schema["properties"]:
         status = "weak_argument" if "FALSE" in prompt else "strong_argument"
+        if "UNCERTAIN" in prompt:
+            status = "unclear"
         if "SPLIT" in prompt and name == "codex":
             status = "moderate_argument"
         # The verdicts differ at first and match after reply 4. All other threads end after the openings.
@@ -107,6 +112,11 @@ else:
                              "evidence": f"5 {{x}} * 2 = 10\\n\\nhttps://example.com/{name}/{i}"} for i in range(9)])
     if os.path.exists(folder + "/reopen.json"):
         reply["reopen"] = json.load(open(folder + "/reopen.json"))
+if "source_checks" in schema["properties"]:
+    reply["source_checks"] = []
+    if "debating ONE argument" in prompt and os.path.exists(folder + "/checks.json"):
+        reply["source_checks"] = json.load(open(folder + "/checks.json"))
+        reply["full_response"] += " https://example.com/report"
 assert set(reply) == set(schema["required"]), (set(reply), schema["required"])
 ''' + PRINT_REPLY
 
@@ -160,7 +170,7 @@ class RunTest(FakeCliTest):
         self.assertEqual([r.speaker for r in run.moderator_replies], ["Claude"] * 4)
         self.assertEqual([r.speaker for r in run.final_replies], ["Claude", "Codex"])
         self.assertEqual(self.statuses(run), ["strong_argument", "weak_argument", "disputed", "strong_argument"])
-        self.assertEqual(run.calls_used, 6 + 4 + (2 + 2 + 4 + 2) + 1 + 2)  # one dispute summary
+        self.assertEqual(run.calls_used, 6 + 4 + (2 + 2 + 4 + 2) + 1 + 1 + 2)  # summary and review
         self.assertEqual((self.folder / "logins").read_text(), "x")  # checked once per run
 
         for path in ("state.json", "arguments.json", "master.md", "final.md", "arguments/001/debate.md",
@@ -170,7 +180,7 @@ class RunTest(FakeCliTest):
         self.assertIn("**Verdict: weak_argument**", (run.folder / "arguments/002/debate.md").read_text())
         self.assertIn("Debate rating: position changed modestly", (run.folder / "final.md").read_text())
         state = json.loads((run.folder / "state.json").read_text())
-        self.assertEqual((state["status"], state["calls_used"], state["moderated"]), ("finished", 23, 5))
+        self.assertEqual((state["status"], state["calls_used"], state["moderated"]), ("finished", 24, 5))
 
     def test_both_masters_write_a_final_answer_without_seeing_the_other_one(self):
         self.plan(["A"])
@@ -226,7 +236,7 @@ class RunTest(FakeCliTest):
         first, second, third, last = [r.call.prompt for r in run.master_replies]
         for prompt in (first, second):  # the openings see neither each other nor the board
             self.assertIn("This is your opening answer", prompt)
-            for hidden in ("SUBAGENT RESULTS:", "MASTER DEBATE SO FAR", "claude full", "Argument: A",
+            for hidden in ("SUBAGENT RESULTS:", "MASTER AGENT SO FAR", "claude full", "Argument: A",
                            "- significant_disagreements:", "conclusion is wrong"):
                 self.assertNotIn(hidden, prompt)
             self.assertIn(f"do not open any saved debate in {self.folder}/debates", prompt)
@@ -246,7 +256,7 @@ class RunTest(FakeCliTest):
         self.assertIn("Argument: B", last)
         self.assertEqual(["This is your last reply" in p for p in (first, second, third, last)],
                          [False, False, True, True])
-        self.assertEqual(["No more arguments" in p for p in (second, third, last)],
+        self.assertEqual(["The moderator will check for unresolved issues" in p for p in (second, third, last)],
                          [False, False, True])
         self.assertIn("about 10 minute(s)", second)
         self.assertIn("about 3 minute(s)", third)
@@ -346,15 +356,110 @@ class RunTest(FakeCliTest):
         self.assertTrue(run.finished)
         self.assertEqual([r.disagreements for r in run.master_replies], [None, None, [], []])
         self.assertEqual([c["argument"] for c in run.arguments], ["A", "B"])
-        self.assertIn("nothing sent. The debate ended here", run.board_note(4))
+        self.assertIn("The masters agreed. The closing review found no new checks", run.board_note(4))
         self.assertEqual(Run.load(run.folder).board_note(4), run.board_note(4))
+
+    def closing_checks(self, *claims):
+        (self.folder / "closing.json").write_text(json.dumps([
+            dict(argument=c, claim_details="Only on eligible sites", context="Ontario",
+                 evidence="Check the product label") for c in claims]))
+
+    def test_agreement_still_investigates_overlooked_issues_before_both_finals(self):
+        self.plan(["A"], ["B"])
+        (self.folder / "agree").touch()
+        self.closing_checks("A", "UNCERTAIN product eligibility", "UNCERTAIN product eligibility")
+        run = self.new_run()
+        run.run()
+        self.assertIsNone(run.error)
+        self.assertEqual(len(run.master_replies), 4)
+        self.assertEqual(self.statuses(run), ["strong_argument", "strong_argument", "unclear"])
+        self.assertIn("nobody said this", run.closing_review.call.prompt)
+        self.assertIn("suggested by claude", run.closing_review.call.prompt)
+        self.assertIn("Check the product label", self.prompts("ARGUMENT:\nUNCERTAIN")[0])
+        self.assertEqual(run.arguments[-1]["source"], "closing review")
+        for final in run.final_replies:
+            self.assertIn("[003] unclear\nArgument: UNCERTAIN product eligibility", final.call.prompt)
+        self.assertIn("unclear · 2 replies", run.to_markdown())
+        self.assertEqual(Run.load(run.folder).closing_review, run.closing_review)
+
+    def test_closing_checks_resume_without_repeating_review(self):
+        self.plan([])
+        self.closing_checks("Eligibility")
+        (self.folder / "limit").write_text("ARGUMENT:\nEligibility")
+        run = self.new_run(max_turns=2)
+        run.run()
+        self.assertEqual(self.statuses(run), ["open"])
+        self.assertFalse(run.final_replies)
+        (self.folder / "limit").unlink()
+        loaded = Run.load(run.folder)
+        loaded.run()
+        self.assertTrue(loaded.finished, loaded.error)
+        self.assertEqual(self.statuses(loaded), ["strong_argument"])
+        self.assertEqual(len(self.prompts("Conduct the closing review")), 1)
+
+    def test_closing_review_respects_removed_arguments_and_budget(self):
+        self.plan(["Removed"])
+        self.closing_checks("Removed", "No room")
+        run = self.new_run(max_turns=1, auto_approve=False, max_arguments=2, max_calls=10)
+        run.run()
+        run.approve([{"argument": "Keep"}])
+        run.run()
+        self.assertTrue(run.finished, run.error)
+        self.assertLessEqual(run.calls_used, 10)
+        self.assertEqual([c["argument"] for c in run.arguments], ["Keep", "No room"])
+        self.assertEqual(self.statuses(run), ["strong_argument", "not_debated"])
+        for reply in run.final_replies:
+            self.assertIn("Unchecked — No room", reply.summary)
+
+    def test_checks_follow_the_claim_and_uncited_verification_is_rejected(self):
+        self.plan(["MOVES"])
+        checks = [
+            dict(fact="2023 payment $1,916/ha", status="verified", url="none", basis="Prompt"),
+            dict(fact="Forecast", status="verified", url="https://example.com/report", basis="Table 2"),
+            dict(fact="Missing page", status="verified", url="https://example.com/report", basis="none"),
+            dict(fact="Uncited price", status="verified", url="https://example.com/else", basis="Table 4"),
+            dict(fact="Climber share 5%", status="assumed", url="none", basis="Scenario"),
+            dict(fact="Annual spend", status="calculated", url="none", basis="Price × volume")]
+        (self.folder / "checks.json").write_text(json.dumps(checks))
+        run = self.new_run(max_turns=2)
+        run.run()
+        self.assertTrue(run.finished, run.error)
+        result = run.arguments[0]["source_checks"]
+        self.assertEqual([c["status"] for c in result],
+                         ["unverified", "verified", "unverified", "unverified", "assumed", "calculated"])
+        prompts = [self.prompts("THREAD SO FAR:")[0], run.master_replies[2].call.prompt,
+                   run.moderator_replies[-1].call.prompt, run.closing_review.call.prompt,
+                   *(r.call.prompt for r in run.final_replies)]
+        for prompt in prompts:
+            self.assertIn("unverified: 2023 payment $1,916/ha", prompt)
+            self.assertIn("verified: Forecast — Table 2 https://example.com/report", prompt)
+        for reply in run.final_replies:
+            self.assertIn("Unverified — 2023 payment $1,916/ha", reply.summary)
+            self.assertIn("Assumed — Climber share 5%", reply.summary)
+        self.assertEqual(Run.load(run.folder).arguments[0]["source_checks"], result)
+
+    def test_prose_cannot_relabel_an_unverified_price_without_new_evidence(self):
+        payment = dict(fact="Hydro One 2023 payment $1,916/ha", status="unverified")
+        forecast = dict(fact="Forecast $1,739/ha", status="verified")
+        text = "Hydro One's sourced $1,916/ha and $1,739/ha (verified)."
+        answer = dict(answer=text, verdict="Verified Hydro One 2023 payment $1,916/ha",
+                      full_response="I have not verified $1,916/ha. The $1,916/ha (sourced) figure.")
+        orchestrator.guard_source_labels(answer, [payment, forecast])
+        self.assertEqual(answer["answer"], "Hydro One's unverified $1,916/ha and $1,739/ha (verified).")
+        self.assertEqual(answer["verdict"], "unverified Hydro One 2023 payment $1,916/ha")
+        self.assertIn("not verified $1,916/ha. The $1,916/ha (unverified)", answer["full_response"])
+        updated = [payment, forecast, dict(payment, status="verified")]
+        answer = dict(answer=text)
+        orchestrator.guard_source_labels(answer, updated)
+        self.assertEqual(answer["answer"], text)
+        self.assertEqual(orchestrator.evidence_limits(updated), [])
 
     def test_moderator_that_opens_nothing_does_not_end_the_debate(self):
         self.plan([])
         run = self.new_run(max_turns=2)
         run.run()
         self.assertTrue(run.finished)
-        self.assertEqual((len(run.master_replies), run.calls_used), (4, 8))
+        self.assertEqual((len(run.master_replies), run.calls_used), (4, 9))
         self.assertNotIn("SUBAGENT RESULTS:", run.final_replies[0].call.prompt)
 
     def test_says_after_each_reply_what_the_board_did(self):
@@ -366,7 +471,7 @@ class RunTest(FakeCliTest):
             "reply 2.",
             "**Subagents:** 3 argument(s) sent. Results: 2 strong argument, 1 weak argument.",
             "**Subagents:** nothing sent. Subagents already received every argument in this reply.",
-            "**Subagents:** nothing sent, because this was the last reply."])
+            "**Subagents:** The masters reached their turn limit. The closing review found no new checks to run."])
         text = (run.folder / "master.md").read_text()
         self.assertIn(run.board_note(2) + "\n\n- **001, strong argument · 2 replies:** A\n", text)
         self.assertLess(text.index(run.board_note(2)), text.index("## Reply 3 of 4"))
@@ -376,7 +481,7 @@ class RunTest(FakeCliTest):
         self.plan([])
         run.run()
         self.assertTrue(run.finished)
-        self.assertEqual(run.calls_used, 5)
+        self.assertEqual(run.calls_used, 6)
         self.assertIn("This is your last reply", run.master_replies[0].call.prompt)
 
     # --- What each call receives ---
@@ -391,7 +496,7 @@ class RunTest(FakeCliTest):
         for prompt in prompts:
             self.assertIn("ARGUMENT:\nMOVES\n\nCONTEXT:\nSome context", prompt)
             self.assertNotIn("NEW EVIDENCE", prompt)
-            for secret in ("SECRET-IF-WRONG", "raised", "missing\"", "claude argument", "MASTER DEBATE",
+            for secret in ("SECRET-IF-WRONG", "raised", "missing\"", "claude argument", "MASTER AGENT",
                            "SUBAGENT RESULTS", "INSTRUCTIONS FROM THE USER"):
                 self.assertNotIn(secret, prompt)
         self.assertEqual(run.arguments[0]["history"][0]["speaker"], "Codex")  # Claude made it
@@ -454,7 +559,7 @@ class RunTest(FakeCliTest):
         self.assertIsNone(run.error)
         self.assertEqual([len(c["history"]) for c in run.arguments], [2, 4, 8])
         self.assertEqual(self.statuses(run), ["strong_argument", "strong_argument", "disputed"])
-        self.assertEqual(run.calls_used, 4 + 2 + 2 + 4 + 8 + 1 + 2)
+        self.assertEqual(run.calls_used, 4 + 2 + 2 + 4 + 8 + 1 + 1 + 2)
         notes = [debate.SAME_VERDICT_NOTE in (run.folder / c["folder"] / "debate.md").read_text()
                  for c in run.arguments]
         self.assertEqual(notes, [True, True, False])
@@ -495,6 +600,8 @@ class RunTest(FakeCliTest):
         run.run()
         self.assertTrue(run.finished)
         self.assertEqual(run.calls_used, 16)
+        self.assertTrue(run.review_skipped)
+        self.assertIn("call limit prevented a closing review", run.final_replies[0].summary)
         self.assertEqual(self.statuses(run), ["disputed", "disputed"])
         self.assertFalse(run.dispute_replies)
 
@@ -591,7 +698,7 @@ class RunTest(FakeCliTest):
         self.plan(["MOVES"])
         self.new_run(max_turns=2, instructions="Be nice.").run()
         self.assertEqual(len(self.prompts("Be nice.")), 4)
-        self.assertEqual(len(self.prompts("TIME TARGET")), 4 + 2 + 4 + 2)
+        self.assertEqual(len(self.prompts("TIME TARGET")), 4 + 2 + 4 + 1 + 2)
 
     def test_who_opens_a_thread(self):
         settings = RunSettings("Q?")
@@ -689,7 +796,8 @@ class RunTest(FakeCliTest):
                          ["", "claude nuance 0", "claude nuance 2", ""])
         self.assertIn("https://example.com/claude/0", run.arguments[1]["evidence"])
         self.assertIn("https://example.com/claude/1", run.arguments[0]["evidence"])  # what it covers
-        self.assertFalse(self.prompts("SECRET-IF-WRONG")[1:])  # only the moderator saw that
+        self.assertEqual(self.prompts("SECRET-IF-WRONG"), [run.moderator_replies[0].call.prompt,
+                                                           run.closing_review.call.prompt])
         self.assertEqual(run.skipped, [])
 
     def test_a_disagreement_that_is_left_out_is_opened_without_names(self):
@@ -777,7 +885,8 @@ class RunTest(FakeCliTest):
         run = self.new_run(max_turns=2, arguments_per_master=2)
         run.run()
         self.assertEqual([c["argument"] for c in run.arguments], ["A", "B", "Chosen"])  # masters first
-        self.assertIn({"reply": 3, "argument": "suggested by codex", "reason": orchestrator.NOT_CHOSEN},
+        self.assertIn({"reply": 3, "argument": "suggested by codex", "reason": orchestrator.NOT_CHOSEN,
+                       "evidence": "thread evidence from codex"},
                       run.skipped)
 
     def test_call_limit_leaves_enough_for_the_rest(self):
@@ -799,10 +908,10 @@ class RunTest(FakeCliTest):
         self.assertEqual(settings.longest_run, 181)  # room for every argument and one summary
         self.assertLessEqual(settings.longest_run, settings.max_calls)
         self.assertEqual(RunSettings("Q?", max_calls=99).longest_run, 99)
-        self.assertEqual(RunSettings("Q?", max_turns=1).longest_run, 5 + 20 * 8 + 1)
+        self.assertEqual(RunSettings("Q?", max_turns=1).longest_run, 5 + 20 * 8 + 1 + 2)
         # With six concurrent threads, 20 arguments take four rounds of seven steps.
         self.assertEqual(settings.parallel_threads, 6)
-        self.assertEqual(settings.longest_minutes, 10 + 18 * 3 + 4 * 7 * 3 + 8)
+        self.assertEqual(settings.longest_minutes, 10 + 19 * 3 + 4 * 7 * 3 + 9)
 
     def test_argument_numbers(self):
         self.assertEqual([argument_number(t) for t in ("1", "#001", "argument 12", "none", "")],
@@ -819,7 +928,7 @@ class RunTest(FakeCliTest):
         self.assertEqual(self.statuses(run), ["strong_argument", "not_debated"])
         self.assertIn("something broke", run.arguments[1]["note"])
         self.assertIn("The thread failed", run.final_replies[0].call.prompt)
-        self.assertEqual(run.calls_used, 4 + 2 + 2 + 2 + 2)  # both failed openings count
+        self.assertEqual(run.calls_used, 4 + 2 + 2 + 2 + 1 + 2)  # both failed openings count
 
     def test_usage_limit_pauses_and_continue_finishes(self):
         self.plan(["A", "BAD", "C"])
@@ -986,7 +1095,7 @@ class RunTest(FakeCliTest):
 
     def test_a_reply_with_the_wrong_format_is_an_error(self):
         schema = orchestrator.THREAD_SCHEMA
-        reply = {"summary": "s", "full_response": "f", "status": "supported",
+        reply = {"summary": "s", "full_response": "f", "status": "supported", "source_checks": [],
                  "suggested_argument": "none", "suggested_evidence": "none"}
         with self.assertRaises(DebateError):
             parse_reply("Codex", codex_output(reply), schema)
@@ -1045,7 +1154,7 @@ class RunTest(FakeCliTest):
         self.wait_for(app, "finished")
         self.assertEqual(app.sidebar.toggle[0].label, "Subagents")
         self.assertEqual([t.label for t in app.tabs],
-                         ["Master debate", "Subagents", "Final answer"])
+                         ["Master agent", "Subagents", "Final answer"])
         self.assertEqual(app.text_area[0].value, "Tabs or spaces?")
         self.assertTrue(app.sidebar.toggle[0].value)
         self.assertEqual([len(tab.chat_message) for tab in app.tabs], [4, 0, 2])
@@ -1140,7 +1249,7 @@ class RunTest(FakeCliTest):
         run.run()
         text = run.to_markdown()
         for heading in ("# Final answer", "# Subagents", "## 001: strong argument · 2 replies", "## Merged or not opened",
-                        "# Master debate"):
+                        "# Master agent"):
             self.assertTrue(re.search(f"^{heading}", text, re.M), heading)
 
 

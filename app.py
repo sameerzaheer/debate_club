@@ -9,12 +9,12 @@ import streamlit as st
 from costs import NOTE, cost_table, cost_title
 from debate import (AGREED_NOTE, AIS, RATINGS, Debate, DebateError, Settings, agreed, ai_of,
                     effort_for, format_time, lightest_model, models_for, name_speakers, time_prompt)
-from orchestrator import Run, RunSettings, dispute_markdown, verdict_label, verdict_path
+from orchestrator import Run, RunSettings, checks_text, dispute_markdown, verdict_label, verdict_path
 
 AVATARS = ["🟠", "🔵"]  # for the first and the second AI
 RATING_COLORS = dict(zip(RATINGS, ["gray", "orange", "green"]))
 STATUS_COLORS = {"strong_argument": "green", "moderate_argument": "orange", "weak_argument": "red",
-                 "disputed": "violet", "running": "blue"}
+                 "unclear": "gray", "disputed": "violet", "running": "blue"}
 BOARD_HELP = ("Subagents debate individual arguments in separate threads. Each verdict shows how many "
               "replies the thread took, counting both opening replies. This uses more calls and time.")
 
@@ -384,12 +384,15 @@ def show_argument(run, argument, place):
             show_markdown(f"**Verdict after each reply:** {path}")
         if argument["note"]:
             show_markdown(f"**Note:** {argument['note']}")
-        details = [f"After reply {argument['reply']}", f"raised by {argument['raised_by']}",
-                   argument["source"]]
+        details = [f"After reply {argument['reply']}"]
+        if argument["source"] != "closing review":
+            details.append(f"raised by {argument['raised_by']}")
+        details.append(argument["source"])
         if argument["reopens"]:
             details.append(f"reopens {argument['reopens']}")
         st.caption(" · ".join(details))
         background = [("Claim details", claim if long_claim else ""), ("Context", argument["context"]),
+                      ("Source checks", checks_text(argument.get("source_checks", []))),
                       ("Evidence", argument.get("evidence")), ("New evidence", argument["new_evidence"])]
         if any(text for _, text in background) and st.toggle(
                 "Show details and evidence", key=f"{key}-evidence"):
@@ -421,7 +424,7 @@ def show_run(run):
         elif not run.finished:
             show_stopped(run, "where it stopped")
 
-    masters, board, final = st.tabs(["Master debate", "Subagents", "Final answer"])
+    masters, board, final = st.tabs(["Master agent", "Subagents", "Final answer"])
     with masters:
         for turn, reply in enumerate(list(run.master_replies), 1):
             show_reply(reply, run.settings)
@@ -437,6 +440,8 @@ def show_run(run):
         if not run.arguments:
             st.caption("Arguments appear here once the moderator has chosen them.")
         calls = run.moderator_replies + getattr(run, "dispute_replies", [])
+        if getattr(run, "closing_review", None):
+            calls.append(run.closing_review)
         for reply in sorted(calls, key=lambda r: r.call.started_at):
             with st.container(horizontal=True, vertical_alignment="center"):
                 st.markdown(f"**{reply.title}**", width="content")
