@@ -1,4 +1,4 @@
-"""Tests for the argument board with fake claude, codex and grok commands, so they cost nothing.
+"""Tests for subagents with fake claude, codex and grok commands, so they cost nothing.
 
 Run with: .venv/bin/python -m unittest
 """
@@ -226,13 +226,13 @@ class RunTest(FakeCliTest):
         first, second, third, last = [r.call.prompt for r in run.master_replies]
         for prompt in (first, second):  # the openings see neither each other nor the board
             self.assertIn("This is your opening answer", prompt)
-            for hidden in ("ARGUMENT BOARD:", "MASTER DEBATE SO FAR", "claude full", "Argument: A",
+            for hidden in ("SUBAGENT RESULTS:", "MASTER DEBATE SO FAR", "claude full", "Argument: A",
                            "- significant_disagreements:", "conclusion is wrong"):
                 self.assertNotIn(hidden, prompt)
             self.assertIn(f"do not open any saved debate in {self.folder}/debates", prompt)
         swapped = second.replace("Codex", "X").replace("Claude", "Codex").replace("X", "Claude")
-        self.assertEqual(first.split("HOW THE ARGUMENT BOARD WORKS")[0],
-                         swapped.split("HOW THE ARGUMENT BOARD WORKS")[0])
+        self.assertEqual(first.split("HOW SUBAGENTS WORK")[0],
+                         swapped.split("HOW SUBAGENTS WORK")[0])
         self.assertIn("Make the strongest honest case that Codex's conclusion is wrong. Then say whether "
                       "that case succeeds.", third)
         self.assertIn("Make the strongest honest case that Claude's conclusion is wrong.", last)
@@ -355,20 +355,20 @@ class RunTest(FakeCliTest):
         run.run()
         self.assertTrue(run.finished)
         self.assertEqual((len(run.master_replies), run.calls_used), (4, 8))
-        self.assertNotIn("ARGUMENT BOARD:", run.final_replies[0].call.prompt)
+        self.assertNotIn("SUBAGENT RESULTS:", run.final_replies[0].call.prompt)
 
     def test_says_after_each_reply_what_the_board_did(self):
         self.plan(["A", "B is FALSE", "C"], [])
         run = self.new_run(max_turns=2, max_arguments=4)
         run.run()
         self.assertEqual([run.board_note(turn) for turn in range(1, 5)], [
-            "**Argument board:** the moderator gets the arguments of both opening replies together. See "
+            "**Subagents:** the moderator gets the arguments of both opening replies together. See "
             "reply 2.",
-            "**Argument board:** 3 argument(s) sent. Results: 2 strong argument, 1 weak argument.",
-            "**Argument board:** nothing sent. Every argument in this reply was on the board already.",
-            "**Argument board:** nothing sent, because this was the last reply."])
+            "**Subagents:** 3 argument(s) sent. Results: 2 strong argument, 1 weak argument.",
+            "**Subagents:** nothing sent. Subagents already received every argument in this reply.",
+            "**Subagents:** nothing sent, because this was the last reply."])
         text = (run.folder / "master.md").read_text()
-        self.assertIn(run.board_note(2) + "\n\n- **001, strong argument:** A\n", text)
+        self.assertIn(run.board_note(2) + "\n\n- **001, strong argument · 2 replies:** A\n", text)
         self.assertLess(text.index(run.board_note(2)), text.index("## Reply 3 of 4"))
 
     def test_one_turn_each(self):
@@ -392,7 +392,7 @@ class RunTest(FakeCliTest):
             self.assertIn("ARGUMENT:\nMOVES\n\nCONTEXT:\nSome context", prompt)
             self.assertNotIn("NEW EVIDENCE", prompt)
             for secret in ("SECRET-IF-WRONG", "raised", "missing\"", "claude argument", "MASTER DEBATE",
-                           "ARGUMENT BOARD", "INSTRUCTIONS FROM THE USER"):
+                           "SUBAGENT RESULTS", "INSTRUCTIONS FROM THE USER"):
                 self.assertNotIn(secret, prompt)
         self.assertEqual(run.arguments[0]["history"][0]["speaker"], "Codex")  # Claude made it
         self.assertEqual([p.startswith("You are Codex") for p in prompts], [True, False] * 2)
@@ -428,6 +428,10 @@ class RunTest(FakeCliTest):
             del argument["claim_details"]  # as in a run saved before this was added
         path.write_text(json.dumps(board))
         self.assertEqual([c["claim_details"] for c in Run.load(run.folder).arguments], [""] * 3)
+
+    def test_verdict_labels_without_history_omit_the_count(self):
+        for status in ("open", "running", "not_debated", "moderate_argument"):
+            self.assertEqual(orchestrator.verdict_label({"status": status}), status.replace("_", " "))
 
     def test_every_reply_in_a_thread_has_a_verdict(self):
         self.plan([{"argument": "MOVES", "raised_by": "Claude"}])
@@ -796,8 +800,9 @@ class RunTest(FakeCliTest):
         self.assertLessEqual(settings.longest_run, settings.max_calls)
         self.assertEqual(RunSettings("Q?", max_calls=99).longest_run, 99)
         self.assertEqual(RunSettings("Q?", max_turns=1).longest_run, 5 + 20 * 8 + 1)
-        # One at a time: 10 for both openings, 3 for each other call. Threads: 7 steps, 7 rounds.
-        self.assertEqual(settings.longest_minutes, 10 + 18 * 3 + 7 * 7 * 3 + 8)
+        # With six concurrent threads, 20 arguments take four rounds of seven steps.
+        self.assertEqual(settings.parallel_threads, 6)
+        self.assertEqual(settings.longest_minutes, 10 + 18 * 3 + 4 * 7 * 3 + 8)
 
     def test_argument_numbers(self):
         self.assertEqual([argument_number(t) for t in ("1", "#001", "argument 12", "none", "")],
@@ -850,7 +855,7 @@ class RunTest(FakeCliTest):
     def test_stop_kills_every_cli_and_continue_finishes(self):
         self.plan(list("ABCDE"))
         (self.folder / "hang").write_text("debating ONE argument")
-        run = self.new_run(max_turns=2)
+        run = self.new_run(max_turns=2, parallel_threads=3)  # three active, two queued
         run.start()
         wait_until(lambda: self.statuses(run).count("running") == len(run.threads) == 3
                    and all(len(t._processes) == 2 for t in list(run.threads.values())))
@@ -1038,21 +1043,22 @@ class RunTest(FakeCliTest):
                     "context": "MOVES", "claim_details": "Costs $5 per tree"}, "B is FALSE"])
         app = self.start_app()
         self.wait_for(app, "finished")
+        self.assertEqual(app.sidebar.toggle[0].label, "Subagents")
         self.assertEqual([t.label for t in app.tabs],
-                         ["Master debate", "Argument board", "Final answer"])
+                         ["Master debate", "Subagents", "Final answer"])
         self.assertEqual(app.text_area[0].value, "Tabs or spaces?")
         self.assertTrue(app.sidebar.toggle[0].value)
         self.assertEqual([len(tab.chat_message) for tab in app.tabs], [4, 0, 2])
         self.assertEqual([m.value for m in app.tabs[2].markdown if m.value.startswith("####")],
                          ["#### Final answer: Claude", "#### Final answer: Codex"])
         self.assertNotIn("Who writes the final answer", [r.label for r in app.radio])
-        notes = [m.value for m in app.tabs[0].markdown if m.value.startswith("**Argument board:**")]
+        notes = [m.value for m in app.tabs[0].markdown if m.value.startswith("**Subagents:**")]
         self.assertEqual(len(notes), 4)  # one after each reply
         self.assertIn("2 argument(s) sent. Results: 1 strong argument, 1 weak argument.", notes[1])
         labels = [e.label for e in app.tabs[1].expander]
         self.assertEqual([e.label for e in app.tabs[0].expander if "badge" in e.label], labels)
-        self.assertEqual(labels, [r":green-badge[strong argument] **001** It costs \$5 to \$10",
-                                  ":red-badge[weak argument] **002** B is FALSE"])
+        self.assertEqual(labels, [r":green-badge[strong argument · 4 replies] **001** It costs \$5 to \$10",
+                                  ":red-badge[weak argument · 2 replies] **002** B is FALSE"])
         self.assertEqual(set(app.tabs[1].dataframe[0].value["Why not"]), {orchestrator.NOT_CHOSEN})
         self.assertIn("**Verdict after each reply:** Claude strong → Codex weak → Claude strong → "
                       "Codex strong", [m.value for m in app.tabs[1].markdown])
@@ -1067,12 +1073,13 @@ class RunTest(FakeCliTest):
         self.assertIn("#### Reply 4 of 4", shown)
         self.assertNotIn("<details>", shown)
         self.button(app, "Save").click().run()
-        self.assertIn("# Argument board", next(self.folder.glob("*.md")).read_text())
+        self.assertIn("# Subagents", next(self.folder.glob("*.md")).read_text())
 
     def test_app_leads_with_dispute_and_collapses_long_details(self):
         self.plan([{"argument": "SPLIT", "claim_details": "Older claim " * 24, "context": "Background"}])
         app = self.start_app()
         self.wait_for(app, "finished")
+        self.assertIn("disputed · 4 replies", app.tabs[1].expander[0].label)
         for tab in app.tabs[:2]:
             shown = "\n".join(m.value for m in tab.markdown)
             self.assertLess(shown.index("Different prices for 001"), shown.index("**Claude — Strong**"))
@@ -1132,7 +1139,7 @@ class RunTest(FakeCliTest):
         run = self.new_run(max_turns=2)
         run.run()
         text = run.to_markdown()
-        for heading in ("# Final answer", "# Argument board", "## 001: strong_argument", "## Merged or not opened",
+        for heading in ("# Final answer", "# Subagents", "## 001: strong argument · 2 replies", "## Merged or not opened",
                         "# Master debate"):
             self.assertTrue(re.search(f"^{heading}", text, re.M), heading)
 

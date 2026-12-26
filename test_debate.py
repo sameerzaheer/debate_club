@@ -443,10 +443,12 @@ class DebateTest(FakeCliTest):
         app.number_input[0].set_value(1)  # turns, which no profile changes
         app.radio[0].set_value("Low effort").run()
         self.assertEqual(self.shown(app), ("Low effort", ["haiku", "new-luna"], [2, 2]))
-        app.toggle[0].set_value(True).run()  # the argument board
+        app.toggle[0].set_value(True).run()  # subagents
         self.assertEqual(self.shown(app), ("Low effort", ["haiku", "new-luna"], [2, 2, 2]))
+        self.assertEqual(next(n.value for n in app.number_input if n.label == "Threads at the same time"), 6)
         app.radio[0].set_value("Default").run()
         self.assertEqual(self.shown(app), ("Default", ["opus", "good"], [5, 10, 3]))
+        self.assertEqual(next(n.value for n in app.number_input if n.label == "Threads at the same time"), 6)
         app.radio[0].set_value("Low effort").run()
         app.toggle[0].set_value(False).run()
         app.selectbox[0].set_value("Codex").run()
@@ -492,7 +494,7 @@ class DebateTest(FakeCliTest):
         self.assertIn("codex full", text)
         self.assertEqual(sum(t.startswith("**Verdict:** ") for t in text), 5)
         self.assertIn(r"**Verdict:** codex says 7/10 for \$5", text)
-        self.assertIn("Argument board: off, so nothing was sent.", [c.value for c in app.caption])
+        self.assertIn("Subagents: off, so nothing was sent.", [c.value for c in app.caption])
         self.assertTrue(any(r"codex says \$9" in t for t in text))
         self.assertEqual(sum("Position changed modestly" in t for t in text), 1)
         table = next(e for e in app.expander if e.label.startswith("Estimated API cost"))

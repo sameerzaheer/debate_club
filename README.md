@@ -6,15 +6,15 @@ what they agree on, what is still disputed, and a recommendation.
 Choose any two of **Claude**, **Codex** and **Cursor** (which runs Grok). You can also choose the same
 one twice, and it debates itself.
 
-The **Argument board** switch at the top of the sidebar chooses how thorough it is:
+The **Subagents** switch at the top of the sidebar chooses how thorough it is:
 
-| Argument board | What happens | Good for |
+| Subagents | What happens | Good for |
 |---|---|---|
 | **Off** | Both AIs answer separately, then challenge each other, then one sums it up | Quick questions |
 | **On** | After each reply, separate threads debate the arguments it depends on, and both AIs use the results from their second reply on | Bigger decisions that rest on several facts and judgements |
 
-Under every reply you can see whether anything was sent to the board. The next sections apply to both.
-See [Argument board](#argument-board) for what the switch adds.
+Under every reply you can see whether anything was sent to subagents. The next sections apply to both.
+See [Subagents](#subagents) for what the switch adds.
 
 It uses your Claude, ChatGPT and Cursor **subscription logins**, not API keys.
 
@@ -53,7 +53,8 @@ each one. Settings that are not in this table stay as they are.
 |---|---|---|
 | Time target for first replies | 10 minutes | 2 minutes |
 | Time target for everything else | 3 minutes | 2 minutes |
-| Arguments per reply, so how many threads follow each one (argument board only) | 5 | 2 |
+| Arguments per reply, so how many threads follow each one (Subagents only) | 5 | 2 |
+| Threads at the same time (Subagents only) | 6 | 6 |
 | Claude model | `opus` | `haiku` |
 | Codex model | First in its list | The newest `luna` in its list |
 | Cursor model | Its default | Its default |
@@ -154,7 +155,7 @@ The final summary compares each model's first reply with its last one, and rates
 | Position changed significantly | At least one model dropped, reversed or replaced its main answer |
 
 When torn, it picks the lower rating. The judge is the model that went first, so it is also rating
-itself. On the argument board, both AIs give a rating. To list the ratings of all saved debates:
+itself. With Subagents enabled, both AIs give a rating. To list the ratings of all saved debates:
 
 ```bash
 grep -r "Debate rating" debates
@@ -189,11 +190,11 @@ It is an estimate:
 - On the command line, Codex does not say which model it used unless you choose one, such as
   `--ai2 Codex:gpt-6.2-sol`. Without that, its cost is unknown.
 
-## Argument board
+## Subagents
 
 ```
 Reply 1: AI 1 answers alone --+
-                              +--> moderator --> threads --> board
+                              +--> moderator --> threads --> results
 Reply 2: AI 2 answers alone --+   (merges both)                |
                                                                v
       Final answers <-- ... <-- threads <-- moderator <-- Reply 3: AI 1 sees everything
@@ -204,9 +205,9 @@ Reply 2: AI 2 answers alone --+   (merges both)                |
 | **Masters** (AI 1 and AI 2) | Answer the question, and list the arguments their answer depends on, with the evidence for each |
 | **Moderator** | Merges arguments that make the same point, rewrites them in neutral words, and picks the evidence that goes with each. It [cannot reject one](#what-the-moderator-may-do). |
 | **Threads** (AI 1 and AI 2 again) | Debate one argument. They are never told who made it or why it matters |
-| **Masters** again | Each write their own final answer from the debate and the board |
+| **Masters** again | Each write their own final answer from the debate and subagent results |
 
-Each master's first reply is written without seeing the other one's answer or the board. From reply 3 on,
+Each master's first reply is written without seeing the other one's answer or subagent results. From reply 3 on,
 a master sees every earlier reply and the results of all threads so far, and has to challenge the other
 one's conclusion. Replies 1 and 2 are written at the same time, and the moderator waits for both. The AIs
 answered separately, so they often need the same things checked, and those become one argument. Under each reply you see
@@ -224,7 +225,7 @@ sources and longer claims from older runs. **Show the full thread** opens the co
 
 When verdicts differ at the end, the moderator summarizes the disagreement, what both sides accept
 and what would settle it. A small table can show how different assumptions affect the result.
-These summaries appear on the board and in Markdown exports. The masters still get each debater's
+These summaries appear in the Subagents tab and in Markdown exports. The masters still get each debater's
 own verdict and explanation. Saved debates without a summary keep their original wording.
 
 ### What the moderator may do
@@ -235,7 +236,7 @@ Judging an argument is the job of a thread, so the moderator has no way to rejec
 |---|---|
 | Merge arguments that make the same point or need the same investigation | Leave one out because it looks weak, unproven or unimportant |
 | Reword them in neutral words, and split one that makes several points | Drop a part of an argument it splits |
-| Say that a point is on the board already, and where | Do that without naming the argument |
+| Say that subagents already received a point, and where | Do that without naming the argument |
 | Choose among the arguments that threads suggest, because no master made those | |
 
 Code checks that every argument, disagreement, missing argument and valid reopen request of a master was
@@ -267,8 +268,11 @@ from then on. With 1 thread turn for each AI, there are only the two separate ve
 
 ### Verdicts in a thread
 
-Each debater gives a verdict and explains the deciding reason in up to 40 words. The board and
-Markdown export show the verdict history only when at least one debater changed their own verdict.
+Each debater gives a verdict and explains the deciding reason in up to 40 words. Each collapsed row
+shows the result and how many replies it took, for example **moderate argument · 4 replies**.
+Each model's opening counts as one reply. For a disputed argument, the count shows how many
+replies the thread used before it ended. The Subagents tab and Markdown export show the full
+verdict history only when a debater changed their own verdict.
 The full thread always includes every verdict.
 
 > **Verdict after each reply:** Codex weak → Claude strong → Codex moderate → Claude moderate
@@ -314,7 +318,7 @@ Each final answer is also filled in field by field. Code then puts it together a
 argument's status itself, so the table cannot show a wrong one. A schema fixes the *shape* of a reply.
 The *content* can still differ between two runs of the same question.
 
-### Argument board settings
+### Subagent settings
 
 | Setting | Default | What it does |
 |---|---:|---|
@@ -322,7 +326,7 @@ The *content* can still differ between two runs of the same question.
 | Automatically approve arguments | On | Turn it off to edit, remove or add arguments once before they are debated, after both first replies |
 | Moderator | AI 1 | Who chooses the arguments |
 | Thread turns for each AI (maximum) | 4 | 4 each means up to 8 replies per argument. A thread [ends earlier](#verdicts-in-a-thread) when the verdicts match. |
-| Threads at the same time | 3 | More is faster, but uses up your limits faster too. Each thread starts with 2 calls at once. |
+| Threads at the same time | 6 | Each thread starts with 2 calls, so 6 threads can start up to 12 calls at once. |
 | Arguments per reply (maximum) | 5 | How many an AI may list. Disagreements and missing arguments come on top. All of them are debated before the next reply. |
 | Total arguments | 20 | Once this many have been debated, later ones are marked "not debated" |
 | Words per thread reply | 250 | |
@@ -342,7 +346,7 @@ Each run is a folder in `debates/`:
 |---|---|
 | `final.md` | The final answers of both AIs, once both are done |
 | `master.md` | The masters' debate |
-| `arguments.json` | The argument board, and the arguments that were merged or not opened |
+| `arguments.json` | Subagent results and arguments that were merged or not opened |
 | `arguments/001/` | One argument: the full thread, and each debater's verdict |
 | `state.json` | Settings and progress, so the run can be continued |
 
@@ -364,7 +368,7 @@ Each run is a folder in `debates/`:
 - **One debate at a time:** every browser tab shows the same debate.
 - **Saved debates:** each one is written to `debates/` as Markdown after every reply. To also put
   a copy next to `app.py`, click **Save .md to app folder**.
-- **After restarting the server,** a stopped argument board run can be continued from the command line.
+- **After restarting the server,** a stopped run with Subagents enabled can be continued from the command line.
 - **What the models can do:** search the web and read files on this computer. They cannot change
   files.
 
@@ -381,7 +385,7 @@ python3 debate.py "Postgres or SQLite for a small app?" --ai1 Claude:opus --ai2 
 It prints the summaries and saves the full responses in `debates/`. For all options, run
 `python3 debate.py --help`.
 
-The argument board has its own command:
+To run a debate with subagents, use the following command.
 
 ```bash
 python3 orchestrator.py "Is this a good business?" --max-turns 2
@@ -410,7 +414,7 @@ In both commands, `--ai1` and `--ai2` choose the AIs, with a model after the col
 |---|---|
 | `app.py` | The Streamlit page |
 | `debate.py` | A debate between two AIs: prompts, running the CLIs, saving. Also a command line. |
-| `orchestrator.py` | The argument board: moderator, threads and final answers. Also a command line. |
+| `orchestrator.py` | Runs the moderator, subagent threads and final answers. Includes a command line. |
 | `costs.py` | What the calls would have cost with API keys: prices and the cost table |
 | `test_debate.py`, `test_orchestrator.py` | Tests with fake CLIs, so they don't use your limits. Run `.venv/bin/python -m unittest`. |
 | `.streamlit/config.toml` | Keeps the app reachable from this computer only |

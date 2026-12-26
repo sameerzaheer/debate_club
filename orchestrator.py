@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Two AIs debate a question, and the arguments behind each reply are debated in threads.
 
-App:           .venv/bin/streamlit run app.py, then turn on "Argument board"
+App:           .venv/bin/streamlit run app.py, then turn on "Subagents"
 Command line:  python3 orchestrator.py "Is this a good business?" --max-turns 2
                python3 orchestrator.py --continue debates/<folder>
 
@@ -105,7 +105,7 @@ QUESTION:
 MASTER DEBATE SO FAR:
 {master_transcript}
 
-ARGUMENT BOARD:
+SUBAGENT RESULTS:
 {argument_board}
 
 INSTRUCTIONS FROM THE USER:
@@ -114,13 +114,12 @@ INSTRUCTIONS FROM THE USER:
 YOUR JOB THIS TURN:
 {master_job}
 
-HOW THE ARGUMENT BOARD WORKS
-Separate threads, each with one {ai_1} and one {ai_2}, debate one argument at a time. The board
-shows each argument's status and a short summary from each debater. The full threads are files you
-can open at the paths shown. Open one when an argument matters a lot to your answer or its summaries
-conflict.
+HOW SUBAGENTS WORK
+The app runs separate threads, each with one {ai_1} and one {ai_2}, to debate individual arguments.
+Subagent results include each argument's status and a short summary from each debater. Open the
+full thread at the path shown when an argument matters a lot to your answer or its summaries conflict.
 
-HOW TO USE THE BOARD
+HOW TO USE SUBAGENT RESULTS
 - strong_argument: it held up against the best objections. You may rely on it.
 - moderate_argument: it holds only partly, or under conditions. Use it with the limits given in the
   summaries.
@@ -144,13 +143,13 @@ RULES
 FORMAT: fill in these fields.
 - summary: Markdown for the human, who usually reads this INSTEAD of the full response. It must
   stand on its own: your answer, the key reasons and numbers, and what is still uncertain.
-- full_response: your complete answer in Markdown, with reasons and sources. Refer to arguments on
-  the board by number. {other} does not see the summary.
+- full_response: your complete answer in Markdown, with reasons and sources. Refer to subagent results
+  by argument number. {other} does not see the summary.
 {verdict_field}
 - context: the facts, definitions and limits set by the user that someone needs in order to
   understand your arguments. No scores or recommendations.
 - arguments: up to {max_arguments_per_master} NEW arguments that your answer depends on most, most
-  important first. Leave out anything already on the board, and anything you list as a significant
+  important first. Leave out anything already in the results, and anything you list as a significant
   disagreement. An argument is a position and the main reasons for it. It can be about a fact, a
   judgement, a trade-off, a cause or a prediction. Each one must be something a well-informed person
   could disagree with, and be narrower than the question itself. For each one, fill in:
@@ -187,10 +186,10 @@ This is your opening answer. Answer the question itself, as thoroughly as the ti
 {opening_prompt}"""
 
 LATER_MASTER_JOB = """\
-The threads have finished and the board is up to date. You each wrote your first reply without seeing
+The subagent results are up to date. You each wrote your first reply without seeing
 the other's.
 
-{challenge} Use the results on the board where they bear on it.
+{challenge} Use the subagent results where they bear on it.
 
 Then update your answer. Start with what the new results and {other}'s latest reply change, naming the
 argument numbers, then give your full current answer. If nothing changes, say so and why."""
@@ -218,7 +217,7 @@ and reopen requests). Use the labels, such as [A1], in covers and evidence_from:
 SUGGESTED BY EARLIER THREADS:
 {thread_suggestions}
 
-ARGUMENT BOARD:
+SUBAGENT RESULTS:
 {argument_board}
 
 REMOVED BY THE USER (do not open these):
@@ -239,8 +238,8 @@ WHAT TO OPEN
    topic. For a significant disagreement, open ONE argument that settles it, not one for each side.
 3. If an item makes several points, split it and open every part. Never leave a part out.
 4. If an item is vague or too broad, narrow it to the position that can be debated. Do not drop it.
-5. The only other option is already_on_board, for an item that makes the same point as an argument on
-   the board, or as one that the user removed.
+5. The only other option is already_on_board, for an item that makes the same point as an argument in
+   the subagent results, or as one that the user removed.
 6. Open a reopen request too, using reopens. Otherwise reopen a debated argument only for something its
    thread did not have, such as a new source, figure or objection.
 7. Suggestions by earlier threads (S1, S2, ...) are optional, because no master has made them. Open the
@@ -426,10 +425,10 @@ QUESTION:
 MASTER DEBATE:
 {master_transcript}
 
-ARGUMENT BOARD:
+SUBAGENT RESULTS:
 {argument_board}
 
-The full threads are files at the paths on the board. Open them where a result is disputed or
+The full threads are files at the paths in the subagent results. Open them where a result is disputed or
 decides the answer. Do not open any other file from this debate.
 
 RULES
@@ -446,7 +445,7 @@ FORMAT: fill in these fields. Code puts them together for the human, so do not r
 - answer: your clear answer and recommendation, in Markdown.
 - confidence: how confident you are in it.
 - rests_on: the arguments that decide the answer, most important first. For each one:
-    - argument_id: its number on the board, or "not debated" if it never went through a thread
+    - argument_id: its number in the subagent results, or "not debated" if it never went through a thread
     - argument: the argument in one sentence
     - meaning: what its result means for the answer
 - disagreements: what you and {other}, or the threads, still dispute, and why.
@@ -489,7 +488,7 @@ class RunSettings:
     question: str
     max_turns: int = 5  # replies per master, at most: see agreed() in debate.py
     thread_turns: int = 4  # replies per model in each thread, at most: see same_verdict() in debate.py
-    parallel_threads: int = 3
+    parallel_threads: int = 6
     arguments_per_master: int = 5  # how many it may list per reply. All of them are debated.
     max_arguments: int = 20
     thread_words: int = 250
@@ -577,6 +576,15 @@ def argument_number(text):
     """'1', '#001' and 'argument 001' all become '001'. Returns "" if there is no number."""
     match = re.search(r"\d+", str(text))
     return f"{int(match[0]):03d}" if match else ""
+
+
+def verdict_label(argument):
+    """Count both speakers' replies, even when neither verdict changed."""
+    label = argument["status"].replace("_", " ")
+    count = len(argument.get("history", []))
+    if not count:
+        return label
+    return f"{label} · {count} {'reply' if count == 1 else 'replies'}"
 
 
 def verdict_path(argument):
@@ -870,7 +878,7 @@ class Run(Job):
     def _ask_moderator(self, turn):
         s, room = self.settings, self._room(turn)
         after = "replies 1 and 2" if len(self._round(turn)) == 2 else f"reply {turn}"
-        reply = self._call(f"After {after}: the moderator is preparing arguments for the board",
+        reply = self._call(f"After {after}: the moderator is preparing arguments for subagents",
                            f"Moderator, after {after}", s.moderator, s.later_minutes,
                            self._moderator_prompt(turn, room),
                            moderator_schema(s.speakers, self._reopenable(),
@@ -964,7 +972,7 @@ class Run(Job):
         return reply.data["arguments"][:self.settings.arguments_per_master]
 
     def _board_text(self, for_moderator=False):
-        """The argument board as text. The moderator gets no file paths and not who raised an argument."""
+        """Subagent results as text. The moderator gets no file paths and not who raised an argument."""
         parts = []
         for c in self.arguments:
             lines = [f"[{c['id']}] {c['status']}", f"Argument: {c['argument']}"]
@@ -1077,7 +1085,7 @@ class Run(Job):
         return "\n\n".join([prompt, time_prompt(s.later_minutes),
                             format_prompt(THREAD_SCHEMA)])
 
-    # --- The argument board. Code numbers the arguments and applies the limits, never a model. ---
+    # --- Subagents. Code numbers the arguments and applies the limits, never a model. ---
 
     def _blank_argument(self):
         keys = [key_of(speaker) for speaker in self.settings.speakers]
@@ -1105,14 +1113,14 @@ class Run(Job):
         elif self.moderated >= turn:
             limit = any(s["reply"] == turn and s["reason"] == LIMIT_REACHED for s in self.skipped)
             note = "nothing sent. " + (LIMIT_REACHED + "." if limit else
-                                       "Every argument in this reply was on the board already.")
+                                       "Subagents already received every argument in this reply.")
         elif agreed(self.master_replies[:turn]):
             note = f"nothing sent. {AGREED_NOTE}"
         elif turn == self.settings.total_replies and turn > 2:
             note = "nothing sent, because this was the last reply."
         else:
             note = "the moderator has not chosen yet."
-        return f"**Argument board:** {note}"
+        return f"**Subagents:** {note}"
 
     def _find(self, number):
         return next((c for c in self.arguments if c["id"] == number), None)
@@ -1418,7 +1426,7 @@ class Run(Job):
         parts = [f"# Master debate\n\n{s.question}", f"*{describe_models(s)}*"]
         for turn, reply in enumerate(self.master_replies, 1):
             parts += [reply.to_markdown(), self.board_note(turn)]
-            parts += [f"- **{c['id']}, {c['status'].replace('_', ' ')}:** {c['argument']}"
+            parts += [f"- **{c['id']}, {verdict_label(c)}:** {c['argument']}"
                       for c in self.sent_after(turn)]
         return "\n\n".join(parts) + "\n"
 
@@ -1431,9 +1439,9 @@ class Run(Job):
         """Everything except the full threads, in one document."""
         parts = [self._final_markdown()] if self.final_replies else []
         if self.arguments:
-            parts.append("# Argument board\n")
+            parts.append("# Subagents\n")
             for c in self.arguments:
-                parts.append(f"## {c['id']}: {c['status']}\n\n{c['argument']}\n")
+                parts.append(f"## {c['id']}: {verdict_label(c)}\n\n{c['argument']}\n")
                 if c["claim_details"]:
                     parts.append(f"**Claim details:** {c['claim_details']}\n")
                 if summary := dispute_markdown(c):
@@ -1509,7 +1517,7 @@ def main():
         if reply in run.moderator_replies:
             for argument in run.open_arguments():
                 print(f"[{argument['id']}] {argument['argument']}")
-            print(f"{len(run.open_arguments())} argument(s) sent to the argument board", flush=True)
+            print(f"{len(run.open_arguments())} argument(s) sent to subagents", flush=True)
         else:
             print(f"{reply.verdict_text}\n\n{reply.summary}\n\n{reply.disagreements_text}".strip(),
                   flush=True)
@@ -1517,7 +1525,7 @@ def main():
                 print(f"\n{AGREED_NOTE}", flush=True)
 
     def show_argument(argument):
-        print(f"\n[{argument['id']}] {argument['status']}: {argument['argument']} "
+        print(f"\n[{argument['id']}] {verdict_label(argument)}: {argument['argument']} "
               f"{argument['note']}", flush=True)
 
     print(f"Folder: {run.folder}", flush=True)

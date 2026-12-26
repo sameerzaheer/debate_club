@@ -9,22 +9,23 @@ import streamlit as st
 from costs import NOTE, cost_table, cost_title
 from debate import (AGREED_NOTE, AIS, RATINGS, Debate, DebateError, Settings, agreed, ai_of,
                     effort_for, format_time, lightest_model, models_for, name_speakers, time_prompt)
-from orchestrator import Run, RunSettings, dispute_markdown, verdict_path
+from orchestrator import Run, RunSettings, dispute_markdown, verdict_label, verdict_path
 
 AVATARS = ["🟠", "🔵"]  # for the first and the second AI
 RATING_COLORS = dict(zip(RATINGS, ["gray", "orange", "green"]))
 STATUS_COLORS = {"strong_argument": "green", "moderate_argument": "orange", "weak_argument": "red",
                  "disputed": "violet", "running": "blue"}
-BOARD_HELP = ("After both first replies, and after each later one, a moderator prepares the arguments "
-              "they depend on, and separate threads debate them. Each AI sees the results from its second reply on. It takes many more calls "
-              "and much longer.")
+BOARD_HELP = ("Subagents debate individual arguments in separate threads. Each verdict shows how many "
+              "replies the thread took, counting both opening replies. This uses more calls and time.")
 
 # What each profile fills in. You can still change every setting after picking one.
 DEFAULT, LOW_EFFORT = "Default", "Low effort"
 PROFILES = {
     DEFAULT: {"first_minutes": RunSettings.first_minutes, "later_minutes": RunSettings.later_minutes,
-              "arguments_per_master": RunSettings.arguments_per_master},
-    LOW_EFFORT: {"first_minutes": 2, "later_minutes": 2, "arguments_per_master": 2}}
+              "arguments_per_master": RunSettings.arguments_per_master,
+              "parallel_threads": RunSettings.parallel_threads},
+    LOW_EFFORT: {"first_minutes": 2, "later_minutes": 2, "arguments_per_master": 2,
+                 "parallel_threads": RunSettings.parallel_threads}}
 PROFILE_CAPTIONS = [f"{p['first_minutes']} min for first replies, {p['later_minutes']} min for the rest, "
                     f"{p['arguments_per_master']} arguments per reply, {models} models"
                     for p, models in zip(PROFILES.values(), ("best", "lightest"))]
@@ -105,7 +106,7 @@ def debate_inputs(initial, speakers, disabled):
 
 
 def argument_board_inputs(initial, speakers, disabled):
-    """The settings that only an argument board has."""
+    """Settings for subagent threads."""
     def number(label, name, low, high, help=None):
         return st.number_input(label, low, high, getattr(initial, name), help=help,
                                disabled=disabled)
@@ -149,7 +150,7 @@ def ask_settings(initial, disabled):
                            captions=PROFILE_CAPTIONS, disabled=disabled,
                            help="Fills in the settings below. You can still change them.")
         switched = profile != started_with  # if not, keep the settings of the debate on screen
-        board = st.toggle("Argument board", is_argument_board(initial), help=BOARD_HELP,
+        board = st.toggle("Subagents", is_argument_board(initial), help=BOARD_HELP,
                           disabled=disabled)
         kind = RunSettings if board else Settings
         if is_argument_board(initial) != board:  # keep what both kinds have in common
@@ -305,7 +306,7 @@ def show_debate(debate):
     for number, reply in enumerate(replies, 1):
         show_reply(reply, debate.settings)
         if not reply.rating:
-            st.caption("Argument board: off, so nothing was sent.")
+            st.caption("Subagents: off, so nothing was sent.")
         if agreed(replies[:number]):
             st.info(AGREED_NOTE)
 
@@ -320,7 +321,7 @@ def show_debate(debate):
         st.caption(f"Auto-saved after every reply to `{debate.path}`")
 
 
-# --- Argument board ---
+# --- Subagents ---
 
 @st.fragment(run_every=1)
 def show_run_progress(run, version_shown):
@@ -367,7 +368,7 @@ def show_approval(run):
 def show_argument(run, argument, place):
     """place: the tab, because the same argument can be on the page twice."""
     color = STATUS_COLORS.get(argument["status"], "gray")
-    label = f":{color}-badge[{argument['status'].replace('_', ' ')}] **{argument['id']}** "
+    label = f":{color}-badge[{verdict_label(argument)}] **{argument['id']}** "
     with st.expander(label + escape_markdown(argument["argument"])):
         key = f"{run.name}-{place}-{argument['id']}"
         claim = argument.get("claim_details", "")
@@ -420,7 +421,7 @@ def show_run(run):
         elif not run.finished:
             show_stopped(run, "where it stopped")
 
-    masters, board, final = st.tabs(["Master debate", "Argument board", "Final answer"])
+    masters, board, final = st.tabs(["Master debate", "Subagents", "Final answer"])
     with masters:
         for turn, reply in enumerate(list(run.master_replies), 1):
             show_reply(reply, run.settings)
