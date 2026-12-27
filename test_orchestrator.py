@@ -495,6 +495,20 @@ class RunTest(FakeCliTest):
 
     # --- What each call receives ---
 
+    def test_follow_up_research_is_for_debaters_only(self):
+        self.plan(["MOVES", "UNCERTAIN"])
+        run = self.new_run(max_turns=2)
+        run.run()
+        self.assertTrue(run.finished, run.error)
+        threads = self.prompts("debating ONE argument")
+        self.assertEqual(len(threads), 6)  # four replies and two matching unclear openings
+        for prompt in threads + [r.call.prompt for r in run.master_replies]:
+            self.assertIn(debate.INVESTIGATION_PROMPT, prompt)
+        for reply in [*run.moderator_replies, run.closing_review, *run.final_replies]:
+            self.assertNotIn(debate.INVESTIGATION_PROMPT, reply.call.prompt)
+        self.assertIn("Split independently testable premises", run.moderator_replies[0].call.prompt)
+        self.assertIn("For unclear results", run.closing_review.call.prompt)
+
     def test_threads_never_see_who_made_the_argument_or_why(self):
         self.plan([{"argument": "MOVES", "raised_by": "Claude", "source": "missing"}])
         run = self.new_run(max_turns=2)

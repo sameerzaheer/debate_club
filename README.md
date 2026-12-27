@@ -222,6 +222,13 @@ in the answer, a necessary condition, their confidence or the user's next step? 
 no arguments if none qualify. If only wording or ratings differ, they should use the facts they
 agree on and move on. If evidence is unavailable, they should explain how that limits the answer.
 
+When a source supports only part of a claim, the debaters are asked to investigate the next
+fact that could change the answer. For example, an annual inspection schedule establishes how
+often work recurs. Tenders and site reports may show which inspections require costly access.
+Individual examples can establish that the problem exists while leaving its frequency uncertain.
+If you ask for an estimate assuming a method is accepted, they evaluate acceptance separately.
+This also applies when Subagents is off.
+
 ### Closing review
 
 After agreement or the turn limit, the moderator checks the latest positions, shared assumptions,

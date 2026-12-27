@@ -135,6 +135,7 @@ class DebateTest(FakeCliTest):
         d = Debate(settings)
         d.run()
         prompts = [build_prompt(settings, d.replies[:turn]) for turn in range(5)]
+        self.assertEqual([debate.INVESTIGATION_PROMPT in p for p in prompts], [True] * 4 + [False])
         for prompt in prompts:
             self.assertIn("Be nice.", prompt)
             self.assertNotIn("claude summary", prompt)

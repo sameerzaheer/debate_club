@@ -90,6 +90,21 @@ DISAGREEMENTS_PROMPT = """\
 # matters: an AI that is only told to be skeptical invents objections.
 CHALLENGE_PROMPT = ("Make the strongest honest case that {other}'s conclusion is wrong. Then say "
                     "whether that case succeeds.")
+
+# Shared by ordinary replies, masters and argument threads. Final answers use the existing record.
+INVESTIGATION_PROMPT = """\
+FOLLOW THE EVIDENCE
+- Use the user's standard of proof. If asked for an estimate under a condition, hold that
+  condition fixed. Evaluate whether it holds separately if relevant.
+- When evidence supports part of a claim, identify the next fact that would connect it to the
+  conclusion. Investigate that fact now, even if both sides agree the full claim is uncertain.
+  For example, if work recurs, check tenders, site records or case studies for jobs where the
+  proposed method solves a costly problem and cases where a cheap alternative already works.
+  Estimate the qualifying share only if the evidence supports it.
+- When public evidence could help and research is allowed, search for concrete cases and
+  counterexamples. If a source is inaccessible, try another independent source. Before deferring
+  to private data or interviews, report what you checked, what it establishes and what remains
+  unknown. Keep individual examples separate from claims about prevalence."""
 AGREED_NOTE = ("The debate ended here, because neither AI listed a significant disagreement in its "
                "latest reply.")
 SAME_VERDICT_NOTE = "The thread ended here, because both AIs gave the same verdict."
@@ -505,6 +520,8 @@ def build_prompt(settings, replies):
             "cannot be checked, say so. Do not challenge for the sake of it, and do not agree "
             "without checking. Show this as a table: assumption, verdict (validated, challenged or "
             "unverified), evidence. Then say what it changes about your own position, if anything.")
+    if not over:
+        parts.append(INVESTIGATION_PROMPT)
     parts.append(time_prompt(minutes))
     parts.append(
         "FORMAT: fill in these fields, in Markdown.\n"
